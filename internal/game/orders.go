@@ -1,0 +1,376 @@
+package game
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+)
+
+// Orders are applied immediately to the game state between turns. Each
+// function validates that the player owns the objects involved.
+
+var ErrNotActive = errors.New("game is not active")
+
+func (g *Game) checkActive(p *Player) error {
+	if g.Status != StatusActive {
+		return ErrNotActive
+	}
+	if p.Eliminated {
+		return errors.New("you have been eliminated")
+	}
+	return nil
+}
+
+func (g *Game) SetResearch(p *Player, field, pct int) error {
+	if err := g.checkActive(p); err != nil {
+		return err
+	}
+	if field < 0 || field >= NumFields {
+		return errors.New("invalid field")
+	}
+	if pct < 0 || pct > 100 {
+		return errors.New("percent must be 0-100")
+	}
+	p.Researching, p.ResearchPct = field, pct
+	return nil
+}
+
+func (g *Game) SetQueue(p *Player, planetID int, items []QueueItem) error {
+	if err := g.checkActive(p); err != nil {
+		return err
+	}
+	pl := g.Planet(planetID)
+	if pl == nil || pl.Owner != p.ID {
+		return errors.New("not your planet")
+	}
+	if len(items) > 50 {
+		return errors.New("queue too long")
+	}
+	// Preserve progress on items that still match by position+kind.
+	old := pl.Queue
+	out := make([]QueueItem, 0, len(items))
+	for _, it := range items {
+		if it.Count < 1 {
+			continue
+		}
+		if it.Count > 999 {
+			it.Count = 999
+		}
+		if _, ok := ItemCost(p, it); !ok {
+			return fmt.Errorf("invalid item %q", it.Kind)
+		}
+		if it.Kind != ItemShip {
+			it.DesignID = 0
+		}
+		it.ResPaid, it.MinPaid = 0, Minerals{}
+		for i := range old {
+			if old[i].Kind == it.Kind && old[i].DesignID == it.DesignID && (old[i].ResPaid > 0 || old[i].MinPaid.Total() > 0) {
+				it.ResPaid, it.MinPaid = old[i].ResPaid, old[i].MinPaid
+				old[i].ResPaid, old[i].MinPaid = 0, Minerals{}
+				break
+			}
+		}
+		out = append(out, it)
+	}
+	// Refund minerals of abandoned partial builds.
+	for _, o := range old {
+		pl.Surface = pl.Surface.Add(o.MinPaid)
+	}
+	pl.Queue = out
+	return nil
+}
+
+func (g *Game) ValidateDesign(p *Player, d *Design) error {
+	d.Name = strings.TrimSpace(d.Name)
+	if d.Name == "" || len(d.Name) > 40 {
+		return errors.New("design needs a name (max 40 chars)")
+	}
+	h := HullByID(d.Hull)
+	if h == nil {
+		return errors.New("unknown hull")
+	}
+	if !p.HasTech(h.Req) {
+		return fmt.Errorf("%s requires %s %d", h.Name, FieldNames[h.Req.Field], h.Req.Level)
+	}
+	if len(d.Slots) != len(h.Slots) {
+		return errors.New("slot count does not match hull")
+	}
+	engines := 0
+	for i, cid := range d.Slots {
+		if cid == "" {
+			continue
+		}
+		c := ComponentByID(cid)
+		if c == nil {
+			return fmt.Errorf("unknown component %q", cid)
+		}
+		if !SlotAccepts(h.Slots[i], c.Kind) {
+			return fmt.Errorf("%s cannot go in a %s slot", c.Name, h.Slots[i])
+		}
+		if !p.HasTech(c.Req) {
+			return fmt.Errorf("%s requires %s %d", c.Name, FieldNames[c.Req.Field], c.Req.Level)
+		}
+		if c.Kind == KindEngine {
+			engines++
+		}
+	}
+	if engines == 0 {
+		return errors.New("a design needs at least one engine")
+	}
+	return nil
+}
+
+func (g *Game) AddDesign(p *Player, d Design) (*Design, error) {
+	if err := g.checkActive(p); err != nil {
+		return nil, err
+	}
+	if err := g.ValidateDesign(p, &d); err != nil {
+		return nil, err
+	}
+	if len(p.Designs) >= 60 {
+		return nil, errors.New("too many designs")
+	}
+	for _, o := range p.Designs {
+		if strings.EqualFold(o.Name, d.Name) {
+			return nil, errors.New("a design with that name already exists")
+		}
+	}
+	nd := p.addDesign(d.Name, d.Hull, d.Slots...)
+	return nd, nil
+}
+
+func (g *Game) DeleteDesign(p *Player, id int) error {
+	if err := g.checkActive(p); err != nil {
+		return err
+	}
+	if p.Design(id) == nil {
+		return errors.New("no such design")
+	}
+	for _, f := range g.Fleets {
+		if f.Owner != p.ID {
+			continue
+		}
+		for _, s := range f.Stacks {
+			if s.DesignID == id {
+				return errors.New("design is in use by a fleet")
+			}
+		}
+	}
+	for _, pl := range g.Planets {
+		if pl.Owner != p.ID {
+			continue
+		}
+		q := pl.Queue[:0]
+		for _, it := range pl.Queue {
+			if !(it.Kind == ItemShip && it.DesignID == id) {
+				q = append(q, it)
+			}
+		}
+		pl.Queue = q
+	}
+	out := p.Designs[:0]
+	for _, d := range p.Designs {
+		if d.ID != id {
+			out = append(out, d)
+		}
+	}
+	p.Designs = out
+	return nil
+}
+
+func (g *Game) ownFleet(p *Player, id int) (*Fleet, error) {
+	if err := g.checkActive(p); err != nil {
+		return nil, err
+	}
+	f := g.Fleet(id)
+	if f == nil || f.Owner != p.ID {
+		return nil, errors.New("not your fleet")
+	}
+	return f, nil
+}
+
+func (g *Game) SetWaypoints(p *Player, fleetID int, wps []Waypoint) error {
+	f, err := g.ownFleet(p, fleetID)
+	if err != nil {
+		return err
+	}
+	if len(wps) > 20 {
+		return errors.New("too many waypoints")
+	}
+	for i := range wps {
+		w := &wps[i]
+		if pl := g.Planet(w.PlanetID); pl != nil {
+			w.X, w.Y = pl.X, pl.Y
+		} else {
+			w.PlanetID = -1
+			if w.X < 0 || w.Y < 0 || w.X > g.Width || w.Y > g.Height {
+				return errors.New("waypoint outside the galaxy")
+			}
+		}
+		if w.Warp < 1 || w.Warp > 10 {
+			w.Warp = g.FleetStats(f).IdealWarp
+		}
+		if w.Task != TaskNone && w.Task != TaskColonize && w.Task != TaskUnload {
+			return errors.New("invalid task")
+		}
+	}
+	f.Waypoints = wps
+	return nil
+}
+
+func (g *Game) RenameFleet(p *Player, fleetID int, name string) error {
+	f, err := g.ownFleet(p, fleetID)
+	if err != nil {
+		return err
+	}
+	name = strings.TrimSpace(name)
+	if name == "" || len(name) > 40 {
+		return errors.New("invalid name")
+	}
+	f.Name = name
+	return nil
+}
+
+// SplitFleet moves count ships of a design into a new fleet.
+func (g *Game) SplitFleet(p *Player, fleetID, designID, count int) (*Fleet, error) {
+	f, err := g.ownFleet(p, fleetID)
+	if err != nil {
+		return nil, err
+	}
+	idx := -1
+	for i, s := range f.Stacks {
+		if s.DesignID == designID {
+			idx = i
+		}
+	}
+	if idx < 0 || count < 1 || count > f.Stacks[idx].Count {
+		return nil, errors.New("invalid split")
+	}
+	if count == f.ShipCount() {
+		return nil, errors.New("cannot split off every ship")
+	}
+	before := g.FleetStats(f)
+	f.Stacks[idx].Count -= count
+	f.removeEmptyStacks()
+	nf := g.newFleet(p.ID, fmt.Sprintf("%s #%d", p.Design(designID).Name, g.NextFleetID+1), f.X, f.Y)
+	nf.Stacks = []Stack{{designID, count}}
+	nf.Waypoints = append([]Waypoint(nil), f.Waypoints...)
+	// Share fuel proportionally to capacity; cargo stays if it fits.
+	ns := g.FleetStats(nf)
+	share := f.Fuel * float64(ns.FuelCap) / float64(max(1, before.FuelCap))
+	nf.Fuel = share
+	f.Fuel -= share
+	g.rebalanceCargo(f, nf)
+	return nf, nil
+}
+
+func (g *Game) rebalanceCargo(f, nf *Fleet) {
+	cap := g.FleetStats(f).CargoCap
+	for f.Cargo.Total() > cap {
+		moved := false
+		if f.Cargo.Colonists > 0 {
+			f.Cargo.Colonists--
+			nf.Cargo.Colonists++
+			moved = true
+		} else {
+			for m := 0; m < NumMinerals; m++ {
+				if f.Cargo.Minerals[m] > 0 {
+					f.Cargo.Minerals[m]--
+					nf.Cargo.Minerals[m]++
+					moved = true
+					break
+				}
+			}
+		}
+		if !moved {
+			break
+		}
+	}
+}
+
+func (g *Game) MergeFleets(p *Player, intoID, fromID int) error {
+	into, err := g.ownFleet(p, intoID)
+	if err != nil {
+		return err
+	}
+	from, err := g.ownFleet(p, fromID)
+	if err != nil {
+		return err
+	}
+	if into == from {
+		return errors.New("cannot merge a fleet with itself")
+	}
+	if dist(into.X, into.Y, from.X, from.Y) > 0.01 {
+		return errors.New("fleets must be at the same location")
+	}
+	for _, s := range from.Stacks {
+		found := false
+		for i := range into.Stacks {
+			if into.Stacks[i].DesignID == s.DesignID {
+				into.Stacks[i].Count += s.Count
+				found = true
+			}
+		}
+		if !found {
+			into.Stacks = append(into.Stacks, s)
+		}
+	}
+	into.Fuel += from.Fuel
+	into.Cargo.Colonists += from.Cargo.Colonists
+	into.Cargo.Minerals = into.Cargo.Minerals.Add(from.Cargo.Minerals)
+	from.Stacks = nil
+	g.removeDeadFleets()
+	return nil
+}
+
+// Transfer moves cargo between a fleet and the planet it orbits. Positive
+// values load onto the fleet, negative values unload onto the planet.
+func (g *Game) Transfer(p *Player, fleetID int, colonists int, minerals Minerals) error {
+	f, err := g.ownFleet(p, fleetID)
+	if err != nil {
+		return err
+	}
+	pl := g.PlanetAt(f.X, f.Y)
+	if pl == nil {
+		return errors.New("fleet is not at a planet")
+	}
+	own := pl.Owner == p.ID
+	if !own && (colonists > 0 || minerals[0] > 0 || minerals[1] > 0 || minerals[2] > 0) {
+		return errors.New("can only load from your own planets")
+	}
+	if !own && colonists < 0 {
+		return errors.New("use an unload or colonize waypoint to land colonists on other worlds")
+	}
+	if colonists > 0 && colonists*100 > pl.Pop-100 {
+		return errors.New("not enough colonists on the planet")
+	}
+	if colonists < 0 && -colonists > f.Cargo.Colonists {
+		return errors.New("not enough colonists aboard")
+	}
+	for m := 0; m < NumMinerals; m++ {
+		if minerals[m] > 0 && minerals[m] > pl.Surface[m] {
+			return fmt.Errorf("not enough %s on the planet", MineralNames[m])
+		}
+		if minerals[m] < 0 && -minerals[m] > f.Cargo.Minerals[m] {
+			return fmt.Errorf("not enough %s aboard", MineralNames[m])
+		}
+	}
+	nc := f.Cargo
+	nc.Colonists += colonists
+	nc.Minerals = nc.Minerals.Add(minerals)
+	if nc.Total() > g.FleetStats(f).CargoCap {
+		return errors.New("not enough cargo space")
+	}
+	f.Cargo = nc
+	pl.Pop -= colonists * 100
+	pl.Surface = pl.Surface.Sub(minerals)
+	return nil
+}
+
+func (g *Game) SetSubmitted(p *Player, v bool) error {
+	if err := g.checkActive(p); err != nil {
+		return err
+	}
+	p.Submitted = v
+	return nil
+}

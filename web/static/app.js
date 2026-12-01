@@ -1,0 +1,841 @@
+'use strict';
+// Nebula Reach browser client. No build step, no dependencies.
+
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fmt = (n) => Math.round(n).toLocaleString();
+
+// ---------- persistence of player tokens ----------
+const Tokens = {
+  all() { try { return JSON.parse(localStorage.getItem('nr_tokens') || '{}'); } catch { return {}; } },
+  get(id) { return this.all()[id]; },
+  set(id, v) { const a = this.all(); a[id] = v; localStorage.setItem('nr_tokens', JSON.stringify(a)); },
+  remove(id) { const a = this.all(); delete a[id]; localStorage.setItem('nr_tokens', JSON.stringify(a)); },
+};
+
+async function api(method, path, body, gameId) {
+  const headers = { 'Content-Type': 'application/json' };
+  const t = gameId && Tokens.get(gameId);
+  if (t) headers['X-Player-Token'] = t.token;
+  const res = await fetch('/api' + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  let data = null;
+  try { data = await res.json(); } catch { /* empty */ }
+  if (!res.ok) throw new Error((data && data.error) || res.statusText);
+  return data;
+}
+
+let toastTimer;
+function toast(msg, err) {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.className = 'show' + (err ? ' err' : '');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (t.className = ''), 3000);
+}
+
+let catalog = null;
+async function loadCatalog() {
+  if (!catalog) catalog = await api('GET', '/catalog');
+  return catalog;
+}
+const compById = (id) => catalog.components.find((c) => c.id === id);
+const hullById = (id) => catalog.hulls.find((h) => h.id === id);
+const archOptions = () => catalog.archetypes.map((a) => `<option value="${a.id}">${esc(a.name)}</option>`).join('');
+const costStr = (c) => `${c.resources}R ${c.minerals.map((m, i) => `${m}${catalog.minerals[i][0]}`).join(' ')}`;
+
+// ---------- routing ----------
+window.addEventListener('hashchange', route);
+window.addEventListener('load', route);
+
+let G = null; // current game controller
+
+async function route() {
+  await loadCatalog();
+  if (G) { G.destroy(); G = null; }
+  const m = location.hash.match(/^#\/game\/([a-f0-9]+)/);
+  if (m) {
+    G = new GameUI(m[1]);
+    G.init();
+  } else {
+    renderLobby();
+  }
+}
+
+// ---------- lobby ----------
+async function renderLobby() {
+  const app = $('#app');
+  app.innerHTML = $('#tpl-lobby').innerHTML;
+  const form = $('#create-form');
+  const archSel = $('.arch-select', form);
+  archSel.innerHTML = archOptions();
+  const showDesc = () => ($('.arch-desc', form).textContent = catalog.archetypes.find((a) => a.id === archSel.value).description);
+  archSel.onchange = showDesc;
+  showDesc();
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const fd = new FormData(form);
+    const body = Object.fromEntries(fd);
+    ['maxPlayers', 'numAI', 'turnHours'].forEach((k) => (body[k] = parseInt(body[k], 10) || 0));
+    try {
+      const r = await api('POST', '/games', body);
+      Tokens.set(r.gameId, { token: r.token, playerId: r.playerId });
+      location.hash = `#/game/${r.gameId}`;
+    } catch (err) { toast(err.message, true); }
+  };
+
+  let games = [];
+  try { games = await api('GET', '/games'); } catch (err) { toast(err.message, true); }
+  const mine = Tokens.all();
+  const myList = games.filter((g) => mine[g.id]);
+  $('#my-games').innerHTML = myList.length ? myList.map((g) => `
+    <div class="item"><div class="grow"><b>${esc(g.name)}</b><br><span class="muted">${g.status === 'lobby' ? 'Waiting to start' : g.status === 'finished' ? 'Finished' : 'Turn ' + g.turn} · ${g.size} · ${g.humans} human${g.humans === 1 ? '' : 's'}, ${g.numAI} AI</span></div>
+    <a href="#/game/${g.id}"><button class="primary">Open</button></a></div>`).join('')
+    : '<p class="muted">You are not in any games yet.</p>';
+  const open = games.filter((g) => !mine[g.id] && g.status === 'lobby' && g.humans < g.maxPlayers);
+  $('#open-games').innerHTML = open.length ? open.map((g) => `
+    <div class="item" data-id="${g.id}"><div class="grow"><b>${esc(g.name)}</b><br><span class="muted">Host ${esc(g.host)} · ${g.size} · ${g.humans}/${g.maxPlayers} humans, ${g.numAI} AI</span></div>
+    <button class="join">Join</button></div>`).join('')
+    : '<p class="muted">No open games. Create one!</p>';
+  $$('#open-games .join').forEach((b) => (b.onclick = () => showJoinForm(b.closest('.item'), b.closest('.item').dataset.id)));
+}
+
+function showJoinForm(container, gameId) {
+  container.innerHTML = `<form class="form" style="width:100%">
+    <label>Your empire name <input name="playerName" required maxlength="32"></label>
+    <label>Species <select name="archetype">${archOptions()}</select></label>
+    <button class="primary">Join game</button></form>`;
+  $('form', container).onsubmit = async (e) => {
+    e.preventDefault();
+    const body = Object.fromEntries(new FormData(e.target));
+    try {
+      const r = await api('POST', `/games/${gameId}/join`, body);
+      Tokens.set(r.gameId, { token: r.token, playerId: r.playerId });
+      location.hash = `#/game/${r.gameId}`;
+    } catch (err) { toast(err.message, true); }
+  };
+}
+
+// ---------- game ----------
+class GameUI {
+  constructor(id) {
+    this.id = id;
+    this.view = null;
+    this.sel = null; // {type:'planet'|'fleet', id}
+    this.tab = 'select';
+    this.cam = null;
+    this.wpMode = false;
+    this.designDraft = null;
+  }
+
+  destroy() { clearInterval(this.poll); window.removeEventListener('resize', this.onResize); window.removeEventListener('keydown', this.onKey); }
+
+  async init() {
+    await this.refresh(true);
+    this.poll = setInterval(() => this.checkForUpdates(), 8000);
+  }
+
+  get me() { return this.view && this.view.me; }
+  planet(id) { return this.view.planets[id]; }
+  fleet(id) { return this.view.fleets.find((f) => f.id === id); }
+  player(id) { return this.view.players[id]; }
+  design(id) { return this.me.designs.find((d) => d.id === id); }
+  call(method, path, body) { return api(method, `/games/${this.id}${path}`, body, this.id); }
+
+  async refresh(full) {
+    const prevTurn = this.view && this.view.turn;
+    const prevStatus = this.view && this.view.status;
+    try {
+      this.view = await this.call('GET', '');
+    } catch (err) {
+      $('#app').innerHTML = `<div class="waiting"><h2>${esc(err.message)}</h2><a href="#/">Back to lobby</a></div>`;
+      return;
+    }
+    if (prevTurn !== undefined && prevTurn !== null && this.view.turn !== prevTurn) {
+      toast(`Turn ${this.view.turn} has begun`);
+      full = true;
+    }
+    if (prevStatus !== this.view.status) full = true;
+    if (full) this.renderAll(); else this.renderPartial();
+  }
+
+  async checkForUpdates() {
+    try {
+      const v = await this.call('GET', '');
+      if (v.turn !== this.view.turn || v.status !== this.view.status) {
+        await this.refresh(true);
+      } else {
+        this.view.players = v.players;
+        if (this.view.status !== 'lobby') this.renderTopbar(); else this.renderAll();
+      }
+    } catch { /* offline; try later */ }
+  }
+
+  // Run an order, then reload state and re-render the side panel and map.
+  async act(method, path, body, okMsg) {
+    try {
+      const r = await this.call(method, path, body);
+      if (okMsg) toast(okMsg);
+      await this.refresh(false);
+      return r;
+    } catch (err) {
+      toast(err.message, true);
+      return null;
+    }
+  }
+
+  renderAll() {
+    const v = this.view;
+    const tok = Tokens.get(this.id);
+    if (v.status === 'lobby' || !tok || !v.me) return this.renderWaitingRoom();
+    if (!$('#map')) {
+      $('#app').innerHTML = $('#tpl-game').innerHTML;
+      this.setupMap();
+      $$('.tabs button').forEach((b) => (b.onclick = () => { this.tab = b.dataset.tab; this.wpMode = false; this.renderPanel(); this.draw(); }));
+      $('#btn-submit').onclick = () => this.act('POST', '/submit', { submitted: !this.me.submitted });
+      $('#btn-generate').onclick = () => { if (confirm('Generate the next turn now, even if not everyone has submitted?')) this.act('POST', '/generate', {}); };
+    }
+    if (!this.cam) this.fit();
+    if (!this.sel) {
+      const hw = v.planets.find((p) => p.owner === this.me.id && p.homeworld) || v.planets.find((p) => p.owner === this.me.id);
+      if (hw) { this.sel = { type: 'planet', id: hw.id }; this.centerOn(hw.x, hw.y); }
+    }
+    if (this.sel && this.sel.type === 'fleet' && !this.fleet(this.sel.id)) this.sel = null;
+    this.renderPartial();
+  }
+
+  renderPartial() {
+    if (!$('#map')) return this.renderAll();
+    this.renderTopbar();
+    this.renderPanel();
+    this.draw();
+  }
+
+  renderWaitingRoom() {
+    const v = this.view;
+    const tok = Tokens.get(this.id);
+    const meP = tok && v.players.find((p) => p.id === tok.playerId);
+    const isHost = meP && meP.isHost;
+    let html = `<div class="lobby"><header class="hero"><h1>${esc(v.name)}</h1>`;
+    if (v.status === 'lobby') {
+      html += `<p>Waiting for players. Share this link: <br><code>${esc(location.href)}</code></p></header>
+      <div class="card"><h2>Players (${v.players.length} joined, ${v.settings.maxPlayers} human seats, ${v.settings.numAI} AI to be added)</h2>
+      <div class="list">${v.players.map((p) => `<div class="item"><span class="dot" style="background:${p.color};width:12px;height:12px;border-radius:50%"></span>
+      <div class="grow">${esc(p.name)} ${p.isHost ? '<span class="muted">(host)</span>' : ''}</div><span class="muted">${esc(p.archetype)}</span></div>`).join('')}</div>`;
+      if (isHost) html += `<p><button id="btn-start" class="primary">Start game</button> <button id="btn-del" class="danger">Delete game</button></p>`;
+      else if (meP) html += `<p class="muted">Waiting for the host to start the game…</p>`;
+      else if (v.players.filter((p) => !p.isAI).length < v.settings.maxPlayers) html += `<div id="join-here"></div>`;
+      html += `</div>`;
+    } else {
+      html += `<p>You are not a player in this game.</p></header>`;
+    }
+    html += `<p style="text-align:center"><a href="#/">Back to lobby</a></p></div>`;
+    $('#app').innerHTML = html;
+    if ($('#btn-start')) $('#btn-start').onclick = () => this.act('POST', '/start', {});
+    if ($('#btn-del')) $('#btn-del').onclick = async () => {
+      if (!confirm('Delete this game?')) return;
+      try { await this.call('DELETE', ''); Tokens.remove(this.id); location.hash = '#/'; } catch (e) { toast(e.message, true); }
+    };
+    if ($('#join-here')) {
+      showJoinForm($('#join-here'), this.id);
+      // After joining from here, the hash doesn't change, so reload.
+      $('#join-here form').addEventListener('submit', () => setTimeout(() => this.refresh(true), 500));
+    }
+  }
+
+  renderTopbar() {
+    const v = this.view, me = this.me;
+    $('#tb-name').textContent = v.name;
+    $('#tb-turn').textContent = v.status === 'finished' ? 'Game over' : `Turn ${v.turn}`;
+    const t = me.totals;
+    let dl = '';
+    if (v.turnDeadline) {
+      const mins = Math.max(0, Math.round((new Date(v.turnDeadline) - Date.now()) / 60000));
+      dl = ` · next turn in ${mins >= 60 ? Math.floor(mins / 60) + 'h ' : ''}${mins % 60}m`;
+    }
+    $('#tb-stats').textContent = `${t.planets} planets · ${fmt(t.pop)} pop · ${fmt(t.resources)} resources/turn · ${t.ships} ships${dl}`;
+    $('#tb-players').innerHTML = v.players.map((p) => `<span class="pl" title="${esc(p.name)}${p.isAI ? ' (AI)' : ''}${p.eliminated ? ' — eliminated' : ''}">
+      <span class="dot" style="background:${p.color};opacity:${p.eliminated ? 0.3 : 1}"></span>${p.isAI ? '🤖' : p.submitted ? '✓' : '…'}</span>`).join('');
+    const btn = $('#btn-submit');
+    btn.textContent = me.submitted ? 'Waiting… (undo)' : 'Submit turn';
+    btn.className = me.submitted ? '' : 'primary';
+    btn.disabled = v.status !== 'active' || me.eliminated;
+    const meP = v.players[me.id];
+    $('#btn-generate').classList.toggle('hidden', !(meP.isHost && v.status === 'active'));
+    const n = (me.messages || []).length;
+    $('#msg-count').textContent = n || '';
+  }
+
+  // ---------- map ----------
+  setupMap() {
+    const c = $('#map');
+    this.canvas = c;
+    this.ctx = c.getContext('2d');
+    this.onResize = () => this.draw();
+    window.addEventListener('resize', this.onResize);
+    this.onKey = (e) => { if (e.key === 'Escape' && this.wpMode) { this.wpMode = false; this.renderPanel(); this.draw(); } };
+    window.addEventListener('keydown', this.onKey);
+    let drag = null;
+    c.addEventListener('mousedown', (e) => { drag = { x: e.clientX, y: e.clientY, cx: this.cam.x, cy: this.cam.y, moved: false }; });
+    window.addEventListener('mousemove', (e) => {
+      if (!drag) return;
+      const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+      if (Math.abs(dx) + Math.abs(dy) > 4) drag.moved = true;
+      if (drag.moved) { this.cam.x = drag.cx - dx / this.cam.s; this.cam.y = drag.cy - dy / this.cam.s; this.draw(); }
+    });
+    window.addEventListener('mouseup', (e) => {
+      if (drag && !drag.moved && e.target === c) this.onMapClick(e);
+      drag = null;
+    });
+    c.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      const r = c.getBoundingClientRect();
+      const [wx, wy] = this.toWorld(e.clientX - r.left, e.clientY - r.top);
+      const f = Math.exp(-e.deltaY * 0.0015);
+      this.cam.s = Math.min(12, Math.max(0.2, this.cam.s * f));
+      const [wx2, wy2] = this.toWorld(e.clientX - r.left, e.clientY - r.top);
+      this.cam.x += wx - wx2; this.cam.y += wy - wy2;
+      this.draw();
+    }, { passive: false });
+    // Touch: single-finger pan, tap to click.
+    let touch = null;
+    c.addEventListener('touchstart', (e) => { const t = e.touches[0]; touch = { x: t.clientX, y: t.clientY, cx: this.cam.x, cy: this.cam.y, moved: false }; }, { passive: true });
+    c.addEventListener('touchmove', (e) => {
+      if (!touch) return;
+      const t = e.touches[0];
+      const dx = t.clientX - touch.x, dy = t.clientY - touch.y;
+      if (Math.abs(dx) + Math.abs(dy) > 6) touch.moved = true;
+      this.cam.x = touch.cx - dx / this.cam.s; this.cam.y = touch.cy - dy / this.cam.s; this.draw();
+    }, { passive: true });
+    c.addEventListener('touchend', (e) => {
+      if (touch && !touch.moved) this.onMapClick({ clientX: touch.x, clientY: touch.y, shiftKey: false });
+      touch = null;
+    });
+    $$('.map-tools input').forEach((i) => (i.onchange = () => this.draw()));
+    $('[data-tool=fit]').onclick = () => { this.fit(); this.draw(); };
+  }
+
+  fit() {
+    const c = this.canvas || $('#map');
+    const w = c ? c.clientWidth || 800 : 800, h = c ? c.clientHeight || 600 : 600;
+    this.cam = { x: this.view.width / 2, y: this.view.height / 2, s: Math.min(w / (this.view.width + 40), h / (this.view.height + 40)) };
+  }
+  centerOn(x, y) { if (this.cam) { this.cam.x = x; this.cam.y = y; } }
+  toScreen(x, y) { const c = this.canvas; return [(x - this.cam.x) * this.cam.s + c.clientWidth / 2, (y - this.cam.y) * this.cam.s + c.clientHeight / 2]; }
+  toWorld(sx, sy) { const c = this.canvas; return [(sx - c.clientWidth / 2) / this.cam.s + this.cam.x, (sy - c.clientHeight / 2) / this.cam.s + this.cam.y]; }
+
+  // Screen offset for fleets so they don't sit on top of their planet.
+  fleetPos(f) {
+    const [sx, sy] = this.toScreen(f.x, f.y);
+    if (f.planetId >= 0) return [sx + 9, sy - 9];
+    return [sx, sy];
+  }
+
+  hitTest(sx, sy) {
+    let best = null, bd = 14;
+    for (const p of this.view.planets) {
+      const [x, y] = this.toScreen(p.x, p.y);
+      const d = Math.hypot(x - sx, y - sy);
+      if (d < bd) { bd = d; best = { type: 'planet', id: p.id }; }
+    }
+    let bf = null, bfd = 9;
+    for (const f of this.view.fleets) {
+      const [x, y] = this.fleetPos(f);
+      const d = Math.hypot(x - sx, y - sy);
+      if (d < bfd) { bfd = d; bf = { type: 'fleet', id: f.id }; }
+    }
+    // Prefer a fleet marker when clicked precisely.
+    if (bf && (!best || bfd < 6)) return bf;
+    return best;
+  }
+
+  onMapClick(e) {
+    const r = this.canvas.getBoundingClientRect();
+    const sx = e.clientX - r.left, sy = e.clientY - r.top;
+    const hit = this.hitTest(sx, sy);
+    const selFleet = this.sel && this.sel.type === 'fleet' && this.fleet(this.sel.id);
+    if (selFleet && selFleet.own && (this.wpMode || e.shiftKey)) {
+      let wp;
+      const fs = selFleet.stats;
+      if (hit && hit.type === 'planet') {
+        const p = this.planet(hit.id);
+        wp = { x: p.x, y: p.y, planetId: p.id, warp: fs.idealWarp, task: '' };
+      } else {
+        const [wx, wy] = this.toWorld(sx, sy);
+        wp = { x: Math.round(wx * 10) / 10, y: Math.round(wy * 10) / 10, planetId: -1, warp: fs.idealWarp, task: '' };
+      }
+      const wps = [...(selFleet.waypoints || []), wp];
+      this.act('PUT', `/fleets/${selFleet.id}/waypoints`, { waypoints: wps });
+      return;
+    }
+    this.wpMode = false;
+    this.sel = hit;
+    this.tab = 'select';
+    this.renderPanel();
+    this.draw();
+  }
+
+  draw() {
+    const c = this.canvas;
+    if (!c || !this.view || !this.cam) return;
+    const dpr = window.devicePixelRatio || 1;
+    const W = c.clientWidth, H = c.clientHeight;
+    if (c.width !== W * dpr || c.height !== H * dpr) { c.width = W * dpr; c.height = H * dpr; }
+    const ctx = this.ctx;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    const v = this.view, me = this.me, s = this.cam.s;
+    const showScan = $('#opt-scan').checked, showHab = $('#opt-hab').checked, showNames = $('#opt-names').checked;
+
+    // Galaxy border.
+    const [bx, by] = this.toScreen(0, 0);
+    ctx.strokeStyle = 'rgba(80,100,160,.25)';
+    ctx.setLineDash([4, 6]);
+    ctx.strokeRect(bx, by, v.width * s, v.height * s);
+    ctx.setLineDash([]);
+
+    if (showScan) {
+      ctx.fillStyle = 'rgba(95,212,196,.06)';
+      ctx.strokeStyle = 'rgba(95,212,196,.18)';
+      const circles = [];
+      v.planets.forEach((p) => { if (p.owner === me.id) circles.push([p.x, p.y, p.scanRange]); });
+      v.fleets.forEach((f) => { if (f.own) circles.push([f.x, f.y, f.stats.scan]); });
+      for (const [x, y, r] of circles) {
+        const [sx, sy] = this.toScreen(x, y);
+        ctx.beginPath(); ctx.arc(sx, sy, r * s, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      }
+    }
+
+    // Waypoint paths of own fleets.
+    for (const f of v.fleets) {
+      if (!f.own || !f.waypoints || !f.waypoints.length) continue;
+      const selected = this.sel && this.sel.type === 'fleet' && this.sel.id === f.id;
+      ctx.strokeStyle = selected ? 'rgba(233,162,59,.9)' : 'rgba(95,212,196,.35)';
+      ctx.lineWidth = selected ? 1.5 : 1;
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath();
+      let [px, py] = this.toScreen(f.x, f.y);
+      ctx.moveTo(px, py);
+      for (const w of f.waypoints) { [px, py] = this.toScreen(w.x, w.y); ctx.lineTo(px, py); }
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.lineWidth = 1;
+    }
+
+    // Planets.
+    for (const p of v.planets) {
+      const [x, y] = this.toScreen(p.x, p.y);
+      if (x < -50 || y < -50 || x > W + 50 || y > H + 50) continue;
+      let col = '#3a4566', r = 3;
+      if (p.known) {
+        if (p.owner >= 0) { col = v.players[p.owner].color; r = 4 + Math.min(4, Math.sqrt(p.pop / 50000)); }
+        else if (showHab) col = p.hab >= 50 ? '#6fcf7b' : p.hab > 0 ? '#d9c24a' : '#8a4a52';
+        else col = '#c8d0e8';
+      }
+      ctx.fillStyle = col;
+      ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+      if (p.owner === me.id) {
+        ctx.strokeStyle = col; ctx.beginPath(); ctx.arc(x, y, r + 3, 0, Math.PI * 2); ctx.stroke();
+      }
+      if (p.homeworld) { ctx.strokeStyle = '#fff'; ctx.beginPath(); ctx.arc(x, y, r + 6, 0, Math.PI * 2); ctx.stroke(); }
+      if (showNames && s > 0.7) {
+        ctx.fillStyle = p.owner >= 0 && p.known ? col : '#8d9abb';
+        ctx.font = '11px system-ui';
+        ctx.textAlign = 'center';
+        ctx.fillText(p.name, x, y + r + 13);
+      }
+    }
+
+    // Fleets.
+    for (const f of v.fleets) {
+      const [x, y] = this.fleetPos(f);
+      const col = v.players[f.owner].color;
+      ctx.fillStyle = col;
+      ctx.strokeStyle = '#000';
+      ctx.beginPath();
+      let ang = -Math.PI / 2;
+      if (f.own && f.waypoints && f.waypoints.length) {
+        const w = f.waypoints[0];
+        if (Math.hypot(w.x - f.x, w.y - f.y) > 0.01) ang = Math.atan2(w.y - f.y, w.x - f.x);
+      }
+      const sz = 6;
+      ctx.moveTo(x + Math.cos(ang) * sz, y + Math.sin(ang) * sz);
+      ctx.lineTo(x + Math.cos(ang + 2.5) * sz, y + Math.sin(ang + 2.5) * sz);
+      ctx.lineTo(x + Math.cos(ang - 2.5) * sz, y + Math.sin(ang - 2.5) * sz);
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+      if (!f.own) { ctx.strokeStyle = '#e35d6a'; ctx.beginPath(); ctx.arc(x, y, 8, 0, Math.PI * 2); ctx.stroke(); }
+    }
+
+    // Selection.
+    if (this.sel) {
+      let x, y;
+      if (this.sel.type === 'planet') { const p = this.planet(this.sel.id); [x, y] = this.toScreen(p.x, p.y); }
+      else { const f = this.fleet(this.sel.id); if (f) [x, y] = this.fleetPos(f); }
+      if (x !== undefined) {
+        ctx.strokeStyle = '#e9a23b'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(x, y, 13, 0, Math.PI * 2); ctx.stroke(); ctx.lineWidth = 1;
+      }
+    }
+    $('#map-hint').textContent = this.wpMode ? 'Click planets or space to add waypoints. Esc to finish.' :
+      (this.sel && this.sel.type === 'fleet' && this.fleet(this.sel.id)?.own ? 'Shift+click to add a waypoint.' : '');
+  }
+
+  // ---------- side panel ----------
+  renderPanel() {
+    $$('.tabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === this.tab));
+    const el = $('#panel');
+    const fn = { select: this.panelSelect, empire: this.panelEmpire, research: this.panelResearch, designs: this.panelDesigns, messages: this.panelMessages, scores: this.panelScores }[this.tab];
+    const scroll = el.scrollTop;
+    fn.call(this, el);
+    el.scrollTop = scroll;
+  }
+
+  panelSelect(el) {
+    if (this.view.status === 'finished') {
+      const w = this.view.winner >= 0 ? this.view.players[this.view.winner] : null;
+      el.innerHTML = `<h3>Game over</h3><p>${w ? esc(w.name) + ' won the game.' : 'No empire survived.'}</p>`;
+      return;
+    }
+    if (!this.sel) { el.innerHTML = '<p class="muted">Click a planet or fleet on the map.</p>'; return; }
+    if (this.sel.type === 'planet') this.panelPlanet(el, this.planet(this.sel.id));
+    else {
+      const f = this.fleet(this.sel.id);
+      if (!f) { el.innerHTML = '<p class="muted">Fleet no longer visible.</p>'; return; }
+      this.panelFleet(el, f);
+    }
+  }
+
+  envBars(p) {
+    const me = this.me;
+    return catalog.envNames.map((n, i) => {
+      const lo = Math.max(0, me.race.ideal[i] - me.tolerance), hi = Math.min(100, me.race.ideal[i] + me.tolerance);
+      return `<div class="muted" style="font-size:12px">${n}: ${p.env[i]}</div>
+        <div class="env-bar"><div class="range" style="left:${lo}%;width:${hi - lo}%"></div><div class="mark" style="left:calc(${p.env[i]}% - 1px)"></div></div>`;
+    }).join('');
+  }
+
+  panelPlanet(el, p) {
+    const v = this.view, me = this.me;
+    const own = p.owner === me.id;
+    const owner = p.owner >= 0 ? v.players[p.owner] : null;
+    let h = `<h3>${esc(p.name)} ${p.homeworld ? '<span class="pill">Homeworld</span>' : ''}</h3>`;
+    h += `<div class="muted">(${p.x.toFixed(0)}, ${p.y.toFixed(0)}) · ${owner ? `<span style="color:${owner.color}">${esc(owner.name)}</span>` : p.known ? 'Uninhabited' : 'Unexplored'}
+      ${p.known && !own ? ` · data from turn ${p.seenTurn}` : ''}</div>`;
+    if (!p.known) {
+      h += `<p class="muted">Send a scout to learn about this world.</p>`;
+    } else {
+      const habCls = p.hab >= 50 ? 'good' : p.hab > 0 ? 'warn' : 'bad';
+      h += `<h4>Environment <span class="${habCls}" style="float:right">${p.hab}% habitable</span></h4>${this.envBars(p)}`;
+      h += `<h4>Minerals</h4><table class="grid"><tr><th></th><th>Concentration</th><th>Surface</th>${own ? '<th>Mined/turn</th>' : ''}</tr>
+        ${catalog.minerals.map((m, i) => `<tr><td>${m}</td><td>${p.conc[i]}</td><td>${fmt(p.surface[i])} kT</td>${own ? `<td>${p.mineRate[i]}</td>` : ''}</tr>`).join('')}</table>`;
+      if (p.owner >= 0) {
+        h += `<h4>Colony</h4><table class="kv">
+          <tr><td>Population</td><td>${fmt(p.pop)}${own ? ` / ${fmt(p.maxPop)}` : ''}</td></tr>
+          ${own ? `<tr><td>Resources</td><td>${p.resources} / turn</td></tr>` : ''}
+          <tr><td>Mines</td><td>${p.mines}${own ? ` (cap ${p.instCap}, ${Math.min(p.mines, Math.floor(p.pop / 1000))} worked)` : ''}</td></tr>
+          <tr><td>Factories</td><td>${p.factories}${own ? ` (cap ${p.instCap}, ${Math.min(p.factories, Math.floor(p.pop / 1000))} worked)` : ''}</td></tr>
+          <tr><td>Defenses</td><td>${p.defenses}</td></tr>
+          ${own ? `<tr><td>Scanner range</td><td>${p.scanRange} ly</td></tr>` : ''}</table>`;
+      }
+    }
+    if (own) h += `<h4>Production queue</h4><div id="queue"></div>`;
+    const here = v.fleets.filter((f) => f.planetId === p.id);
+    if (here.length) {
+      h += `<h4>Fleets in orbit</h4><table class="grid">${here.map((f) => `<tr class="clickable" data-fleet="${f.id}"><td><span style="color:${v.players[f.owner].color}">▲</span> ${esc(f.name)}</td><td>${f.ships} ship${f.ships === 1 ? '' : 's'}</td></tr>`).join('')}</table>`;
+    }
+    el.innerHTML = h;
+    $$('[data-fleet]', el).forEach((r) => (r.onclick = () => { this.sel = { type: 'fleet', id: +r.dataset.fleet }; this.renderPanel(); this.draw(); }));
+    if (own) this.renderQueue($('#queue', el), p);
+  }
+
+  itemLabel(it) {
+    switch (it.kind) {
+      case 'auto_mines': return `Auto: mines (up to ${it.count}/turn)`;
+      case 'auto_factories': return `Auto: factories (up to ${it.count}/turn)`;
+      case 'auto_defenses': return `Auto: defenses (up to ${it.count}/turn)`;
+      case 'mine': return 'Mine';
+      case 'factory': return 'Factory';
+      case 'defense': return 'Defense';
+      case 'terraform': return 'Terraform (1 step)';
+      case 'ship': { const d = this.design(it.designId); return d ? `Ship: ${d.name}` : 'Ship (deleted design)'; }
+    }
+    return it.kind;
+  }
+
+  itemCost(it) {
+    if (it.kind === 'ship') { const d = this.design(it.designId); return d ? d.stats.cost : null; }
+    const k = { auto_mines: 'mine', auto_factories: 'factory', auto_defenses: 'defense' }[it.kind] || it.kind;
+    return catalog.installs[k];
+  }
+
+  renderQueue(el, p) {
+    const q = (p.queue || []).map((it) => ({ ...it }));
+    const save = () => this.act('PUT', `/planets/${p.id}/queue`, { items: q.map(({ kind, designId, count }) => ({ kind, designId, count })) });
+    const options = [['auto_factories', 'Auto: factories'], ['auto_mines', 'Auto: mines'], ['auto_defenses', 'Auto: defenses'],
+      ['factory', 'Factory'], ['mine', 'Mine'], ['defense', 'Defense'], ['terraform', 'Terraform']]
+      .map(([k, n]) => `<option value="${k}">${n} — ${costStr(catalog.installs[{ auto_mines: 'mine', auto_factories: 'factory', auto_defenses: 'defense' }[k] || k])}</option>`).join('')
+      + this.me.designs.map((d) => `<option value="ship:${d.id}">Ship: ${esc(d.name)} — ${costStr(d.stats.cost)}</option>`).join('');
+    el.innerHTML = (q.length ? q.map((it, i) => {
+      const c = this.itemCost(it);
+      const prog = c && it.resPaid ? ` <span class="muted">(${Math.round(100 * it.resPaid / Math.max(1, c.resources))}% paid)</span>` : '';
+      return `<div class="queue-item" data-i="${i}"><span class="grow">${esc(this.itemLabel(it))}${prog}</span>
+        <input type="number" min="1" max="999" value="${it.count}" data-act="count">
+        <button class="small" data-act="up" title="Move up">↑</button><button class="small" data-act="down" title="Move down">↓</button>
+        <button class="small danger" data-act="del" title="Remove">✕</button></div>`;
+    }).join('') : '<p class="muted">Queue is empty — unspent resources go to research.</p>')
+      + `<div class="row" style="margin-top:8px"><select id="q-add" style="flex:1">${options}</select><input id="q-n" type="number" min="1" max="999" value="1"><button id="q-btn">Add</button></div>
+      <p class="muted" style="font-size:12px">Auto items build as many as are useful each turn without blocking the queue. Leftover resources go to research.</p>`;
+    $$('.queue-item', el).forEach((row) => {
+      const i = +row.dataset.i;
+      $('[data-act=count]', row).onchange = (e) => { q[i].count = Math.max(1, parseInt(e.target.value, 10) || 1); save(); };
+      $('[data-act=up]', row).onclick = () => { if (i > 0) { [q[i - 1], q[i]] = [q[i], q[i - 1]]; save(); } };
+      $('[data-act=down]', row).onclick = () => { if (i < q.length - 1) { [q[i + 1], q[i]] = [q[i], q[i + 1]]; save(); } };
+      $('[data-act=del]', row).onclick = () => { q.splice(i, 1); save(); };
+    });
+    $('#q-btn', el).onclick = () => {
+      const val = $('#q-add', el).value;
+      const n = Math.max(1, parseInt($('#q-n', el).value, 10) || 1);
+      if (val.startsWith('ship:')) q.push({ kind: 'ship', designId: +val.slice(5), count: n });
+      else q.push({ kind: val, count: n });
+      save();
+    };
+  }
+
+  panelFleet(el, f) {
+    const v = this.view;
+    const owner = v.players[f.owner];
+    let h = `<h3><span style="color:${owner.color}">▲</span> ${esc(f.name)}</h3>`;
+    const loc = f.planetId >= 0 ? `orbiting <a href="#" data-planet="${f.planetId}">${esc(this.planet(f.planetId).name)}</a>` : `in deep space (${f.x.toFixed(0)}, ${f.y.toFixed(0)})`;
+    h += `<div class="muted">${loc}</div>`;
+    if (!f.own) {
+      h += `<h4>Ships</h4><table class="grid">${f.stacks.map((s) => `<tr><td>${esc(s.name)}</td><td>× ${s.count}</td></tr>`).join('')}</table>
+        <p class="muted">Owner: <span style="color:${owner.color}">${esc(owner.name)}</span> · Mass ${fmt(f.mass)} kT</p>`;
+      el.innerHTML = h;
+      this.bindPlanetLinks(el);
+      return;
+    }
+    const st = f.stats;
+    h += `<div class="row" style="margin-top:6px"><button class="small" id="f-rename">Rename</button></div>`;
+    h += `<h4>Ships</h4><table class="grid">${f.stacks.map((s) => `<tr><td>${esc(s.name)} <span class="muted">(${esc(s.hull)})</span></td><td>× ${s.count}</td>
+      <td>${f.ships > 1 ? `<button class="small" data-split="${s.designId}" data-max="${s.count}">Split</button>` : ''}</td></tr>`).join('')}</table>`;
+    h += `<table class="kv">
+      <tr><td>Speed</td><td>warp ${st.idealWarp} efficient, ${st.maxWarp} max</td></tr>
+      <tr><td>Fuel</td><td>${fmt(f.fuel)} / ${fmt(st.fuelCap)} mg<div class="bar"><div style="width:${100 * f.fuel / Math.max(1, st.fuelCap)}%"></div></div></td></tr>
+      <tr><td>Cargo</td><td>${f.cargo.colonists} kT colonists (${fmt(f.cargo.colonists * 100)}), ${f.cargo.minerals.map((m, i) => `${m} ${catalog.minerals[i]}`).join(', ')} — ${f.cargo.colonists + f.cargo.minerals.reduce((a, b) => a + b, 0)}/${st.cargoCap} kT</td></tr>
+      <tr><td>Combat</td><td>${st.damage} damage · ${fmt(st.armor)} armor · ${st.shield} shields</td></tr>
+      <tr><td>Scanner</td><td>${st.scan} ly${st.canColonize ? ' · can colonize' : ''}</td></tr></table>`;
+
+    // Waypoints.
+    h += `<h4>Orders</h4>`;
+    let px = f.x, py = f.y, total = 0;
+    const wps = f.waypoints || [];
+    h += wps.length ? wps.map((w, i) => {
+      const d = Math.hypot(w.x - px, w.y - py); px = w.x; py = w.y;
+      total += Math.ceil(d / (w.warp * w.warp) || 0);
+      const name = w.planetId >= 0 ? esc(this.planet(w.planetId).name) : `Space (${w.x.toFixed(0)}, ${w.y.toFixed(0)})`;
+      return `<div class="wp" data-i="${i}"><span class="grow">${i + 1}. ${name} <span class="muted">${d.toFixed(0)} ly · ~${total} turn${total === 1 ? '' : 's'}</span></span>
+        <select data-act="warp">${Array.from({ length: st.maxWarp }, (_, k) => k + 1).map((k) => `<option ${k === w.warp ? 'selected' : ''} value="${k}">W${k}${k === st.idealWarp ? '*' : ''}</option>`).join('')}</select>
+        <select data-act="task"><option value="">No task</option><option value="colonize" ${w.task === 'colonize' ? 'selected' : ''}>Colonize</option><option value="unload" ${w.task === 'unload' ? 'selected' : ''}>Unload / invade</option></select>
+        <button class="small danger" data-act="del">✕</button></div>`;
+    }).join('') : '<p class="muted">No orders: fleet holds position.</p>';
+    h += `<div class="row"><button id="wp-mode" class="${this.wpMode ? 'primary' : ''}">${this.wpMode ? 'Done adding' : 'Add waypoints'}</button>
+      ${wps.length ? '<button id="wp-clear">Clear</button>' : ''}</div>
+      <p class="muted" style="font-size:12px">Speed is warp² ly per turn. Above the efficient warp (*), fuel use climbs steeply. Fleets refuel at your planets.</p>`;
+
+    // Cargo transfer at own planet.
+    const pl = f.planetId >= 0 ? this.planet(f.planetId) : null;
+    if (pl && pl.owner === this.me.id && st.cargoCap > 0) {
+      h += `<h4>Transfer with ${esc(pl.name)}</h4>
+        <div class="row" style="font-size:12px"><label>Colonists (kT) <input id="t-col" type="number" value="0"></label>
+        ${catalog.minerals.map((m, i) => `<label>${m} <input id="t-m${i}" type="number" value="0"></label>`).join('')}</div>
+        <div class="row" style="margin-top:6px"><button id="t-load">Load</button><button id="t-unload">Unload</button>
+        <button id="t-fillcol">Fill with colonists</button><button id="t-all">Unload all</button></div>`;
+    }
+    // Merge.
+    const others = v.fleets.filter((o) => o.own && o.id !== f.id && Math.hypot(o.x - f.x, o.y - f.y) < 0.01);
+    if (others.length) {
+      h += `<h4>Other fleets here</h4><table class="grid">${others.map((o) => `<tr><td>${esc(o.name)} (${o.ships})</td>
+        <td><button class="small" data-merge="${o.id}">Merge into this</button> <button class="small" data-select="${o.id}">Select</button></td></tr>`).join('')}</table>`;
+    }
+    el.innerHTML = h;
+    this.bindPlanetLinks(el);
+
+    const saveWps = (list) => this.act('PUT', `/fleets/${f.id}/waypoints`, { waypoints: list });
+    $$('.wp', el).forEach((row) => {
+      const i = +row.dataset.i;
+      $('[data-act=warp]', row).onchange = (e) => { const l = wps.map((w) => ({ ...w })); l[i].warp = +e.target.value; saveWps(l); };
+      $('[data-act=task]', row).onchange = (e) => { const l = wps.map((w) => ({ ...w })); l[i].task = e.target.value; saveWps(l); };
+      $('[data-act=del]', row).onclick = () => { const l = wps.filter((_, k) => k !== i); saveWps(l); };
+    });
+    $('#wp-mode', el).onclick = () => { this.wpMode = !this.wpMode; this.renderPanel(); this.draw(); };
+    if ($('#wp-clear', el)) $('#wp-clear', el).onclick = () => saveWps([]);
+    $('#f-rename', el).onclick = () => {
+      const n = prompt('Fleet name', f.name);
+      if (n) this.act('PUT', `/fleets/${f.id}/name`, { name: n });
+    };
+    $$('[data-split]', el).forEach((b) => (b.onclick = async () => {
+      const n = parseInt(prompt(`How many ships to split off? (1-${b.dataset.max})`, '1'), 10);
+      if (!n) return;
+      const r = await this.act('POST', `/fleets/${f.id}/split`, { designId: +b.dataset.split, count: n });
+      if (r) { this.sel = { type: 'fleet', id: r.fleetId }; this.renderPanel(); this.draw(); }
+    }));
+    $$('[data-merge]', el).forEach((b) => (b.onclick = () => this.act('POST', `/fleets/${f.id}/merge`, { fromId: +b.dataset.merge })));
+    $$('[data-select]', el).forEach((b) => (b.onclick = () => { this.sel = { type: 'fleet', id: +b.dataset.select }; this.renderPanel(); this.draw(); }));
+    if ($('#t-load', el)) {
+      const read = (sign) => ({ colonists: sign * (parseInt($('#t-col', el).value, 10) || 0), minerals: [0, 1, 2].map((i) => sign * (parseInt($(`#t-m${i}`, el).value, 10) || 0)) });
+      $('#t-load', el).onclick = () => this.act('POST', `/fleets/${f.id}/transfer`, read(1));
+      $('#t-unload', el).onclick = () => this.act('POST', `/fleets/${f.id}/transfer`, read(-1));
+      $('#t-fillcol', el).onclick = () => {
+        const space = st.cargoCap - f.cargo.colonists - f.cargo.minerals.reduce((a, b) => a + b, 0);
+        const avail = Math.floor((pl.pop - 100) / 100);
+        const n = Math.max(0, Math.min(space, avail));
+        this.act('POST', `/fleets/${f.id}/transfer`, { colonists: n, minerals: [0, 0, 0] });
+      };
+      $('#t-all', el).onclick = () => this.act('POST', `/fleets/${f.id}/transfer`, { colonists: -f.cargo.colonists, minerals: f.cargo.minerals.map((m) => -m) });
+    }
+  }
+
+  bindPlanetLinks(el) {
+    $$('[data-planet]', el).forEach((a) => (a.onclick = (e) => {
+      e.preventDefault();
+      this.sel = { type: 'planet', id: +a.dataset.planet };
+      this.tab = 'select';
+      const p = this.planet(this.sel.id);
+      this.centerOn(p.x, p.y);
+      this.renderPanel(); this.draw();
+    }));
+  }
+
+  panelEmpire(el) {
+    const v = this.view, me = this.me;
+    const mine = v.planets.filter((p) => p.owner === me.id);
+    const fleets = v.fleets.filter((f) => f.own);
+    const t = me.totals;
+    const a = catalog.archetypes.find((x) => x.id === me.race.archetype);
+    let h = `<h3>${esc(me.name)}</h3><div class="muted">${a ? esc(a.name) + ' species — ' + esc(a.description) : ''}</div>
+      <table class="kv" style="margin-top:8px"><tr><td>Population</td><td>${fmt(t.pop)}</td></tr><tr><td>Resources</td><td>${fmt(t.resources)}/turn (${fmt(t.research)} to research)</td></tr>
+      <tr><td>Minerals on planets</td><td>${t.minerals.map((m, i) => `${fmt(m)} ${catalog.minerals[i]}`).join(', ')}</td></tr>
+      <tr><td>Growth rate</td><td>${Math.round(me.race.growth * 100)}% / turn</td></tr>
+      <tr><td>Ideal environment</td><td>${me.race.ideal.join(' / ')} ± ${me.tolerance}</td></tr></table>`;
+    h += `<h4>Planets (${mine.length})</h4><table class="grid"><tr><th>Name</th><th>Pop</th><th>Res</th><th>Hab</th></tr>
+      ${mine.sort((x, y) => y.pop - x.pop).map((p) => `<tr class="clickable" data-planet="${p.id}"><td>${esc(p.name)}</td><td>${fmt(p.pop)}</td><td>${p.resources}</td><td>${p.hab}%</td></tr>`).join('')}</table>`;
+    h += `<h4>Fleets (${fleets.length})</h4><table class="grid"><tr><th>Name</th><th>Ships</th><th>Location</th></tr>
+      ${fleets.map((f) => `<tr class="clickable" data-fl="${f.id}"><td>${esc(f.name)}</td><td>${f.ships}</td><td>${f.planetId >= 0 ? esc(this.planet(f.planetId).name) : 'Deep space'}${f.waypoints && f.waypoints.length ? ' →' : ''}</td></tr>`).join('')}</table>`;
+    el.innerHTML = h;
+    this.bindPlanetLinks(el);
+    $$('[data-fl]', el).forEach((r) => (r.onclick = () => {
+      const f = this.fleet(+r.dataset.fl);
+      this.sel = { type: 'fleet', id: f.id }; this.tab = 'select'; this.centerOn(f.x, f.y); this.renderPanel(); this.draw();
+    }));
+  }
+
+  panelResearch(el) {
+    const me = this.me;
+    let h = `<h3>Research</h3>
+      <div class="row"><label>Spend <input id="r-pct" type="range" min="0" max="100" step="5" value="${me.researchPct}"> <b id="r-pct-v">${me.researchPct}%</b> of resources on research</label></div>
+      <p class="muted" style="font-size:12px">About ${fmt(me.totals.research)} points per turn${me.race.sciMult !== 1 ? ` (×${me.race.sciMult} species bonus)` : ''}, plus unspent production.</p>
+      <table class="grid"><tr><th></th><th>Field</th><th>Level</th><th>Progress</th></tr>`;
+    catalog.fields.forEach((name, i) => {
+      const unlocks = [...catalog.components.filter((c) => c.req.field === i && c.req.level === me.tech[i] + 1).map((c) => c.name),
+        ...catalog.hulls.filter((x) => x.req.field === i && x.req.level === me.tech[i] + 1).map((x) => x.name + ' hull')];
+      h += `<tr><td><input type="radio" name="field" value="${i}" ${me.researching === i ? 'checked' : ''}></td><td>${name}
+        ${unlocks.length ? `<div class="muted" style="font-size:11px">Next: ${esc(unlocks.join(', '))}</div>` : ''}</td><td>${me.tech[i]}</td>
+        <td style="width:35%"><div class="bar"><div style="width:${100 * me.progress[i] / me.nextCost[i]}%"></div></div><span class="muted" style="font-size:11px">${fmt(me.progress[i])}/${fmt(me.nextCost[i])}</span></td></tr>`;
+    });
+    h += `</table><p class="muted" style="font-size:12px">Energy boosts resources and shields · Weapons boosts damage · Propulsion unlocks engines · Construction unlocks hulls & armor · Electronics extends scanners · Biotech widens habitable worlds.</p>`;
+    el.innerHTML = h;
+    const save = () => this.act('PUT', '/research', { field: +$('input[name=field]:checked', el).value, pct: +$('#r-pct', el).value });
+    $('#r-pct', el).oninput = (e) => ($('#r-pct-v', el).textContent = e.target.value + '%');
+    $('#r-pct', el).onchange = save;
+    $$('input[name=field]', el).forEach((r) => (r.onchange = save));
+  }
+
+  panelDesigns(el) {
+    const me = this.me;
+    const has = (req) => me.tech[req.field] >= req.level;
+    if (!this.designDraft) this.designDraft = { name: '', hull: 'corvette', slots: hullById('corvette').slots.map(() => '') };
+    const d = this.designDraft;
+    const hull = hullById(d.hull);
+    let h = `<h3>Ship designs</h3><table class="grid"><tr><th>Name</th><th>Hull</th><th>Stats</th><th></th></tr>
+      ${me.designs.map((x) => `<tr><td>${esc(x.name)}</td><td>${esc(hullById(x.hull).name)}</td>
+      <td class="muted" style="font-size:12px">W${x.stats.idealWarp}/${x.stats.maxWarp} · ${x.stats.damage} dmg · ${x.stats.armor}+${x.stats.shield} hp${x.stats.cargo ? ' · ' + x.stats.cargo + ' kT' : ''}${x.stats.canColonize ? ' · colony' : ''}<br>${costStr(x.stats.cost)}</td>
+      <td><button class="small" data-copy="${x.id}" title="Copy into designer">Copy</button> <button class="small danger" data-del="${x.id}">✕</button></td></tr>`).join('')}</table>`;
+    h += `<h4>Designer</h4><div class="form">
+      <label>Name <input id="d-name" maxlength="40" value="${esc(d.name)}"></label>
+      <label>Hull <select id="d-hull">${catalog.hulls.map((x) => `<option value="${x.id}" ${x.id === d.hull ? 'selected' : ''} ${has(x.req) ? '' : 'disabled'}>${esc(x.name)}${has(x.req) ? '' : ` (needs ${catalog.fields[x.req.field]} ${x.req.level})`}</option>`).join('')}</select></label>
+      <div>${hull.slots.map((cat, i) => {
+        const opts = catalog.components.filter((c) => slotAccepts(cat, c.kind) && has(c.req));
+        return `<div class="slot"><span class="cat">${cat}</span><select data-slot="${i}"><option value="">— empty —</option>
+          ${opts.map((c) => `<option value="${c.id}" ${d.slots[i] === c.id ? 'selected' : ''}>${esc(c.name)} ${compSummary(c)}</option>`).join('')}</select></div>`;
+      }).join('')}</div>
+      <div id="d-stats" class="muted"></div>
+      <button id="d-save" class="primary">Save design</button></div>`;
+    el.innerHTML = h;
+    $('#d-name', el).oninput = (e) => (d.name = e.target.value);
+    $('#d-hull', el).onchange = (e) => { d.hull = e.target.value; d.slots = hullById(d.hull).slots.map(() => ''); this.renderPanel(); };
+    $$('[data-slot]', el).forEach((s) => (s.onchange = () => { d.slots[+s.dataset.slot] = s.value; this.previewDesign(); }));
+    $('#d-save', el).onclick = async () => {
+      if (await this.act('POST', '/designs', { name: d.name, hull: d.hull, slots: d.slots }, 'Design saved')) {
+        this.designDraft = null; this.renderPanel();
+      }
+    };
+    $$('[data-del]', el).forEach((b) => (b.onclick = () => { if (confirm('Delete this design?')) this.act('DELETE', `/designs/${b.dataset.del}`); }));
+    $$('[data-copy]', el).forEach((b) => (b.onclick = () => {
+      const x = this.design(+b.dataset.copy);
+      this.designDraft = { name: x.name + ' II', hull: x.hull, slots: [...x.slots] };
+      this.renderPanel();
+    }));
+    this.previewDesign();
+  }
+
+  async previewDesign() {
+    const d = this.designDraft;
+    try {
+      const r = await this.call('POST', '/designs/preview', { name: d.name || 'x', hull: d.hull, slots: d.slots });
+      const s = r.stats;
+      const el = $('#d-stats');
+      if (!el) return;
+      el.innerHTML = `Warp ${s.idealWarp || '-'} efficient / ${s.maxWarp || '-'} max · Mass ${s.mass} kT · Fuel ${s.fuel}<br>
+        Damage ${s.damage} · Armor ${s.armor} · Shields ${s.shield} · Cargo ${s.cargo} kT · Scanner ${s.scan} ly${s.canColonize ? ' · Colonizer' : ''}<br>
+        Cost: ${costStr(s.cost)}${r.error ? `<div class="error">${esc(r.error)}</div>` : ''}`;
+    } catch { /* ignore */ }
+  }
+
+  panelMessages(el) {
+    const m = this.me.messages || [];
+    el.innerHTML = `<h3>Turn ${this.view.turn} report</h3>` + (m.length ? m.map((x) => `<div class="msg">${esc(x)}</div>`).join('') : '<p class="muted">Nothing to report.</p>');
+  }
+
+  panelScores(el) {
+    const ps = [...this.view.players].sort((a, b) => b.score - a.score);
+    el.innerHTML = `<h3>Scores</h3><table class="grid"><tr><th>Empire</th><th>Species</th><th>Score</th><th>Status</th></tr>
+      ${ps.map((p) => `<tr><td><span class="dot" style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${p.color}"></span> ${esc(p.name)}${p.isAI ? ' 🤖' : ''}</td>
+      <td>${esc(p.archetype)}</td><td>${p.score}</td><td>${p.eliminated ? '<span class="bad">eliminated</span>' : p.isAI ? 'AI' : p.submitted ? 'submitted' : 'thinking'}</td></tr>`).join('')}</table>
+      <p class="muted" style="font-size:12px">Eliminate every rival empire to win. Score counts planets, population, production, ships and technology.</p>`;
+  }
+}
+
+function slotAccepts(slot, kind) {
+  switch (slot) {
+    case 'engine': return kind === 'engine';
+    case 'weapon': return kind === 'weapon';
+    case 'cargo': return kind === 'cargo';
+    case 'colony': return kind === 'colony' || kind === 'cargo';
+    case 'general': return kind !== 'engine';
+  }
+  return false;
+}
+
+function compSummary(c) {
+  switch (c.kind) {
+    case 'engine': return `(W${c.idealWarp}/${c.maxWarp})`;
+    case 'weapon': return `(${c.damage} dmg)`;
+    case 'shield': return `(${c.shield} shield)`;
+    case 'armor': return `(${c.armor} armor)`;
+    case 'scanner': return `(${c.scan} ly)`;
+    case 'fuel': return `(+${c.fuel} fuel)`;
+    case 'cargo': return `(${c.cargo} kT)`;
+    case 'colony': return `(colonize, ${c.cargo} kT)`;
+  }
+  return '';
+}

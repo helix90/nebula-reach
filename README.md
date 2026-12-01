@@ -1,0 +1,74 @@
+# Nebula Reach
+
+A web-based, turn-based multiplayer space strategy game in the classic 4X tradition
+(explore, expand, exploit, exterminate). It is written in Go with a no-build-step
+JavaScript client, and it runs on Fly.io.
+
+## Gameplay
+
+- **Simultaneous turns.** Everyone gives orders, then submits. The turn is generated
+  once every human has submitted, or when the host forces it, or when an optional
+  turn deadline passes.
+- **Species.** Six archetypes trade habitable range against growth, industry,
+  research or mining. Each empire gets a random ideal environment
+  (temperature / gravity / radiation). Biotech research widens it.
+- **Planets.** Colonists work factories (resources) and mines (three minerals:
+  Ferrite, Silicor, Xenite). Each planet has a production queue: mines, factories,
+  defenses, terraforming and ships. "Auto" items keep building up to the useful limit.
+- **Research.** Six fields (Energy, Weapons, Propulsion, Construction, Electronics,
+  Biotech) unlock 10 hulls and 27 components.
+- **Ship design.** Fill hull slots with engines, weapons, shields, armor, scanners,
+  fuel cells, cargo pods and colony modules.
+- **Fleets.** Waypoints with per-leg warp speed (distance per turn = warp²) and tasks
+  (colonize, unload/invade). Fuel use rises sharply above an engine's efficient warp,
+  and fleets refuel at your own planets. Fleets can split, merge and transfer cargo.
+- **Fog of war.** Planet details and enemy fleets are only visible inside scanner range.
+- **Combat.** Battles between ship stacks and planetary defenses are resolved
+  automatically. Armed ships over an undefended enemy world bombard its population,
+  and colonists unloaded onto an enemy world fight for control.
+- **AI opponents** that explore, colonize, research, design ships and attack.
+- **Victory:** be the last empire standing.
+
+## Running locally
+
+```bash
+go run .
+```
+
+Then open http://localhost:8080. Games are saved as JSON files in `./data`
+(override with `DATA_DIR`). `PORT` sets the listen port.
+
+```bash
+go test ./...
+```
+
+## Deploying to Fly.io
+
+1. Install `flyctl` and log in: `fly auth login`
+2. Pick a unique app name in `fly.toml` (`app = "..."`), then create the app and its
+   save-game volume:
+
+   ```bash
+   fly apps create <your-app-name>
+   fly volumes create nebula_data --size 1 --region ord
+   fly deploy
+   ```
+
+3. Optional continuous deployment: create a token with `fly tokens create deploy`
+   and add it as the `FLY_API_TOKEN` secret in the GitHub repository. Every push to
+   `main` will then run the tests and deploy.
+
+The app runs on a single machine with a persistent volume. It stops when idle and
+starts on the next request. Turn deadlines are checked while the machine is running.
+
+## Layout
+
+| Path | Purpose |
+|------|---------|
+| `main.go` | HTTP server entry point |
+| `internal/game` | Game rules: universe generation, turn engine, combat, AI, fog-of-war views |
+| `internal/server` | JSON API, auth tokens, persistence, turn deadlines |
+| `web/static` | Browser client (HTML/CSS/JS, embedded in the binary) |
+
+Players are identified by a secret token stored in the browser's localStorage when
+they create or join a game. There are no accounts.

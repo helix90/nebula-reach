@@ -1,0 +1,670 @@
+package game
+
+import (
+	"fmt"
+	"math"
+	"math/rand"
+	"sort"
+)
+
+// ReadyForTurn reports whether every active human has submitted.
+func (g *Game) ReadyForTurn() bool {
+	if g.Status != StatusActive {
+		return false
+	}
+	humans := 0
+	for _, p := range g.Players {
+		if p.IsAI || p.Eliminated {
+			continue
+		}
+		humans++
+		if !p.Submitted {
+			return false
+		}
+	}
+	return humans > 0
+}
+
+// GenerateTurn advances the game by one turn.
+func (g *Game) GenerateTurn() {
+	if g.Status != StatusActive {
+		return
+	}
+	rng := rand.New(rand.NewSource(g.Settings.Seed + int64(g.Turn)*7919))
+	for _, p := range g.Players {
+		p.Messages = nil
+	}
+	for _, p := range g.Players {
+		if p.IsAI && !p.Eliminated {
+			g.runAI(p, rng)
+		}
+	}
+	g.moveFleets()
+	g.resolveCombat(rng)
+	g.bombPlanets()
+	g.arrivalTasks()
+	g.production()
+	g.growth()
+	g.refuel()
+	g.removeDeadFleets()
+	g.Turn++
+	g.updateIntel()
+	g.checkElimination()
+	g.updateScores()
+	for _, p := range g.Players {
+		p.Submitted = false
+	}
+	g.resetDeadline()
+}
+
+// ---- Movement ----
+
+func (g *Game) moveFleets() {
+	for _, f := range g.Fleets {
+		if len(f.Waypoints) == 0 {
+			continue
+		}
+		wp := &f.Waypoints[0]
+		if pl := g.Planet(wp.PlanetID); pl != nil {
+			wp.X, wp.Y = pl.X, pl.Y
+		}
+		d := dist(f.X, f.Y, wp.X, wp.Y)
+		if d < 0.01 {
+			continue // already here; arrival task will run
+		}
+		fs := g.FleetStats(f)
+		warp := wp.Warp
+		if warp < 1 {
+			warp = fs.IdealWarp
+		}
+		if warp > fs.MaxWarp {
+			warp = fs.MaxWarp
+		}
+		if warp < 1 {
+			warp = 1
+		}
+		// Drop warp until we can afford the fuel for this turn's leg.
+		for warp > 1 {
+			leg := math.Min(d, float64(warp*warp))
+			if FuelPerLY(fs.Mass, warp, fs.IdealWarp)*leg <= f.Fuel+0.0001 {
+				break
+			}
+			warp--
+		}
+		leg := math.Min(d, float64(warp*warp))
+		f.Fuel -= FuelPerLY(fs.Mass, warp, fs.IdealWarp) * leg
+		if f.Fuel < 0 {
+			f.Fuel = 0
+		}
+		if leg >= d {
+			f.X, f.Y = wp.X, wp.Y
+		} else {
+			f.X += (wp.X - f.X) / d * leg
+			f.Y += (wp.Y - f.Y) / d * leg
+		}
+		if warp < wp.Warp && wp.Warp > 0 {
+			g.Players[f.Owner].Message(fmt.Sprintf("%s is low on fuel and slowed to warp %d.", f.Name, warp))
+		}
+	}
+}
+
+func (g *Game) refuel() {
+	for _, f := range g.Fleets {
+		if pl := g.PlanetAt(f.X, f.Y); pl != nil && pl.Owner == f.Owner {
+			f.Fuel = float64(g.FleetStats(f).FuelCap)
+		}
+		if cap := float64(g.FleetStats(f).FuelCap); f.Fuel > cap {
+			f.Fuel = cap
+		}
+	}
+}
+
+// ---- Arrival tasks ----
+
+func (g *Game) arrivalTasks() {
+	for _, f := range g.Fleets {
+		if len(f.Waypoints) == 0 || f.ShipCount() == 0 {
+			continue
+		}
+		wp := f.Waypoints[0]
+		if dist(f.X, f.Y, wp.X, wp.Y) > 0.01 {
+			continue
+		}
+		f.Waypoints = f.Waypoints[1:]
+		owner := g.Players[f.Owner]
+		pl := g.Planet(wp.PlanetID)
+		switch wp.Task {
+		case TaskColonize:
+			g.colonize(f, pl)
+		case TaskUnload:
+			if pl == nil {
+				owner.Message(fmt.Sprintf("%s cannot unload in deep space.", f.Name))
+			} else if pl.Owner == f.Owner {
+				pl.Surface = pl.Surface.Add(f.Cargo.Minerals)
+				pl.Pop += f.Cargo.Colonists * 100
+				owner.Message(fmt.Sprintf("%s unloaded cargo at %s.", f.Name, pl.Name))
+				f.Cargo = Cargo{}
+			} else if pl.Owner < 0 {
+				pl.Surface = pl.Surface.Add(f.Cargo.Minerals)
+				f.Cargo.Minerals = Minerals{}
+				if f.Cargo.Colonists > 0 {
+					owner.Message(fmt.Sprintf("%s dropped minerals at %s; colonists need a colonize order.", f.Name, pl.Name))
+				}
+			} else {
+				g.invade(f, pl)
+			}
+		}
+	}
+	g.removeDeadFleets()
+}
+
+func (g *Game) colonize(f *Fleet, pl *Planet) {
+	owner := g.Players[f.Owner]
+	if pl == nil {
+		owner.Message(fmt.Sprintf("%s cannot colonize deep space.", f.Name))
+		return
+	}
+	if pl.Owner >= 0 {
+		owner.Message(fmt.Sprintf("%s cannot colonize %s: it is already inhabited.", f.Name, pl.Name))
+		return
+	}
+	if f.Cargo.Colonists <= 0 {
+		owner.Message(fmt.Sprintf("%s has no colonists aboard to found a colony on %s.", f.Name, pl.Name))
+		return
+	}
+	idx := -1
+	for i, s := range f.Stacks {
+		if d := owner.Design(s.DesignID); d != nil && d.Stats().CanColonize && s.Count > 0 {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
+		owner.Message(fmt.Sprintf("%s has no colony module and cannot colonize %s.", f.Name, pl.Name))
+		return
+	}
+	d := owner.Design(f.Stacks[idx].DesignID)
+	f.Stacks[idx].Count--
+	pl.Owner = owner.ID
+	pl.Pop = f.Cargo.Colonists * 100
+	pl.Surface = pl.Surface.Add(f.Cargo.Minerals)
+	// The colony ship is scrapped to build the first installations.
+	scrap := d.Stats().Cost.Minerals
+	for i := range scrap {
+		pl.Surface[i] += scrap[i] * 3 / 4
+	}
+	pl.Mines, pl.Factories, pl.Defenses = 0, 0, 0
+	pl.Queue = []QueueItem{{Kind: ItemAutoFactory, Count: 3}, {Kind: ItemAutoMines, Count: 3}}
+	f.Cargo = Cargo{}
+	h := owner.Habitability(pl.Env)
+	owner.Message(fmt.Sprintf("A new colony has been founded on %s with %d colonists (habitability %d%%).", pl.Name, pl.Pop, h))
+}
+
+func (g *Game) invade(f *Fleet, pl *Planet) {
+	attacker := g.Players[f.Owner]
+	defender := g.Players[pl.Owner]
+	if f.Cargo.Colonists <= 0 {
+		attacker.Message(fmt.Sprintf("%s has no troops to land on %s.", f.Name, pl.Name))
+		return
+	}
+	troops := float64(f.Cargo.Colonists * 100)
+	f.Cargo.Colonists = 0
+	defense := float64(pl.Pop) * (1 + 0.04*float64(pl.Defenses))
+	troops *= 1 + 0.05*float64(attacker.Tech[FieldWeapons])
+	if troops > defense {
+		survivors := int((troops - defense) / (1 + 0.05*float64(attacker.Tech[FieldWeapons])))
+		if survivors < 100 {
+			survivors = 100
+		}
+		pl.Owner = attacker.ID
+		pl.Pop = survivors
+		pl.Defenses = 0
+		pl.Queue = nil
+		pl.Homeworld = false
+		attacker.Message(fmt.Sprintf("Our troops have captured %s from the %s! %d of our colonists survive.", pl.Name, defender.Name, survivors))
+		defender.Message(fmt.Sprintf("%s has fallen to an invasion by the %s!", pl.Name, attacker.Name))
+	} else {
+		killed := int(troops / (1 + 0.04*float64(pl.Defenses)))
+		pl.Pop -= killed
+		if pl.Pop < 100 {
+			pl.Pop = 100
+		}
+		attacker.Message(fmt.Sprintf("Our invasion of %s failed; all troops were lost.", pl.Name))
+		defender.Message(fmt.Sprintf("We repelled an invasion of %s by the %s, losing %d colonists.", pl.Name, attacker.Name, killed))
+	}
+}
+
+// ---- Bombing ----
+
+func (g *Game) bombPlanets() {
+	for _, pl := range g.Planets {
+		if pl.Owner < 0 || pl.Defenses > 0 {
+			continue
+		}
+		damage := map[int]int{}
+		for _, f := range g.Fleets {
+			if f.Owner != pl.Owner && dist(f.X, f.Y, pl.X, pl.Y) < 0.01 {
+				damage[f.Owner] += g.FleetStats(f).Damage
+			}
+		}
+		for att, dmg := range damage {
+			if dmg <= 0 || pl.Owner < 0 {
+				continue
+			}
+			killed := dmg * 20
+			if killed > pl.Pop {
+				killed = pl.Pop
+			}
+			lostInst := dmg / 60
+			pl.Pop -= killed
+			pl.Mines = max(0, pl.Mines-lostInst)
+			pl.Factories = max(0, pl.Factories-lostInst)
+			victim := g.Players[pl.Owner]
+			a := g.Players[att]
+			a.Message(fmt.Sprintf("Our ships bombarded %s, killing %d colonists.", pl.Name, killed))
+			victim.Message(fmt.Sprintf("%s was bombarded by the %s; %d colonists died.", pl.Name, a.Name, killed))
+			if pl.Pop <= 0 {
+				a.Message(fmt.Sprintf("%s has been depopulated.", pl.Name))
+				victim.Message(fmt.Sprintf("We have lost %s.", pl.Name))
+				g.abandon(pl)
+			}
+		}
+	}
+}
+
+func (g *Game) abandon(pl *Planet) {
+	pl.Owner = -1
+	pl.Pop = 0
+	pl.Mines, pl.Factories, pl.Defenses = 0, 0, 0
+	pl.Queue = nil
+	pl.Homeworld = false
+}
+
+// ---- Production, mining and research ----
+
+func (g *Game) production() {
+	resources := make([]int, len(g.Players))
+	for _, pl := range g.Planets {
+		owner := g.Player(pl.Owner)
+		if owner == nil {
+			continue
+		}
+		// Mining.
+		mined := g.MineOutput(pl)
+		pl.Surface = pl.Surface.Add(mined)
+		for i := range mined {
+			if mined[i] > 0 && pl.Conc[i] > 1 {
+				// Concentration slowly decays as the crust is stripped.
+				if g.Turn%max(1, 100/max(1, mined[i])) == 0 {
+					pl.Conc[i]--
+				}
+			}
+		}
+		res := g.PlanetResources(pl)
+		research := res * owner.ResearchPct / 100
+		avail := res - research
+		leftover := g.buildQueue(pl, owner, avail)
+		resources[owner.ID] += research + leftover
+	}
+	for _, p := range g.Players {
+		if p.Eliminated {
+			continue
+		}
+		g.research(p, resources[p.ID])
+	}
+}
+
+func (g *Game) research(p *Player, points int) {
+	pts := int(float64(points) * p.Race.SciMult)
+	field := p.Researching
+	for pts > 0 {
+		if field < 0 || field >= NumFields {
+			field = 0
+		}
+		if p.Tech[field] >= MaxTechLevel {
+			// Move to the lowest field still available.
+			next := -1
+			for i := 0; i < NumFields; i++ {
+				if p.Tech[i] < MaxTechLevel && (next < 0 || p.Tech[i] < p.Tech[next]) {
+					next = i
+				}
+			}
+			if next < 0 {
+				return
+			}
+			field = next
+			p.Researching = next
+		}
+		need := ResearchCost(p.Tech[field]) - p.Progress[field]
+		if pts < need {
+			p.Progress[field] += pts
+			return
+		}
+		pts -= need
+		p.Progress[field] = 0
+		p.Tech[field]++
+		p.Message(fmt.Sprintf("Our scientists have reached %s level %d.", FieldNames[field], p.Tech[field]))
+		for _, c := range Components {
+			if c.Req.Field == field && c.Req.Level == p.Tech[field] {
+				p.Message(fmt.Sprintf("New component available: %s.", c.Name))
+			}
+		}
+		for _, h := range Hulls {
+			if h.Req.Field == field && h.Req.Level == p.Tech[field] {
+				p.Message(fmt.Sprintf("New hull available: %s.", h.Name))
+			}
+		}
+	}
+}
+
+// ItemCost returns the cost of one unit of a queue item.
+func ItemCost(owner *Player, it QueueItem) (BuildCost, bool) {
+	switch it.Kind {
+	case ItemAutoMines:
+		return InstallationCosts[ItemMine], true
+	case ItemAutoFactory:
+		return InstallationCosts[ItemFactory], true
+	case ItemAutoDefenses:
+		return InstallationCosts[ItemDefense], true
+	case ItemShip:
+		d := owner.Design(it.DesignID)
+		if d == nil {
+			return BuildCost{}, false
+		}
+		return d.Stats().Cost, true
+	}
+	c, ok := InstallationCosts[it.Kind]
+	return c, ok
+}
+
+func isAuto(kind string) bool {
+	return kind == ItemAutoMines || kind == ItemAutoFactory || kind == ItemAutoDefenses
+}
+
+// unitsWanted returns how many more units an item can usefully build now.
+func (g *Game) unitsWanted(pl *Planet, owner *Player, it QueueItem) int {
+	cap := g.InstallationCap(pl, owner)
+	switch it.Kind {
+	case ItemMine, ItemAutoMines:
+		return min(it.Count, cap-pl.Mines)
+	case ItemFactory, ItemAutoFactory:
+		return min(it.Count, cap-pl.Factories)
+	case ItemDefense, ItemAutoDefenses:
+		return min(it.Count, MaxDefenses-pl.Defenses)
+	case ItemTerraform:
+		if g.terraformAxis(pl, owner) < 0 {
+			return 0
+		}
+		return it.Count
+	}
+	return it.Count
+}
+
+func (g *Game) terraformAxis(pl *Planet, owner *Player) int {
+	best, bestD := -1, 0
+	for i := 0; i < NumEnv; i++ {
+		d := pl.Env[i] - owner.Race.Ideal[i]
+		if d < 0 {
+			d = -d
+		}
+		if d > bestD {
+			best, bestD = i, d
+		}
+	}
+	return best
+}
+
+// buildQueue spends resources on a planet's queue and returns leftovers.
+func (g *Game) buildQueue(pl *Planet, owner *Player, avail int) int {
+	built := map[int]int{} // design id -> count built this turn
+	var keep []QueueItem
+	blocked := false
+	for qi := range pl.Queue {
+		it := pl.Queue[qi]
+		if blocked {
+			keep = append(keep, it)
+			continue
+		}
+		cost, ok := ItemCost(owner, it)
+		if !ok {
+			continue // design deleted; drop item
+		}
+		want := g.unitsWanted(pl, owner, it)
+		if isAuto(it.Kind) {
+			// Auto items only build what can be afforded outright, and never block.
+			for n := 0; n < want; n++ {
+				if avail < cost.Resources || !hasMinerals(pl.Surface, cost.Minerals) {
+					break
+				}
+				avail -= cost.Resources
+				pl.Surface = pl.Surface.Sub(cost.Minerals)
+				g.completeUnit(pl, owner, it, built)
+			}
+			keep = append(keep, it)
+			continue
+		}
+		if want <= 0 {
+			if it.Kind != ItemShip {
+				continue // nothing useful left to build; drop
+			}
+		}
+		for it.Count > 0 {
+			// Pay as much as possible towards the current unit.
+			needRes := cost.Resources - it.ResPaid
+			pay := min(needRes, avail)
+			it.ResPaid += pay
+			avail -= pay
+			for m := 0; m < NumMinerals; m++ {
+				need := cost.Minerals[m] - it.MinPaid[m]
+				p := min(need, pl.Surface[m])
+				it.MinPaid[m] += p
+				pl.Surface[m] -= p
+			}
+			if it.ResPaid < cost.Resources || it.MinPaid != cost.Minerals {
+				blocked = true
+				break
+			}
+			it.ResPaid, it.MinPaid = 0, Minerals{}
+			it.Count--
+			g.completeUnit(pl, owner, it, built)
+			if it.Kind != ItemShip && g.unitsWanted(pl, owner, it) <= 0 {
+				it.Count = 0
+			}
+		}
+		if it.Count > 0 {
+			keep = append(keep, it)
+		}
+	}
+	pl.Queue = keep
+	// Launch any ships built this turn as new fleets.
+	ids := make([]int, 0, len(built))
+	for id := range built {
+		ids = append(ids, id)
+	}
+	sort.Ints(ids)
+	for _, id := range ids {
+		d := owner.Design(id)
+		n := built[id]
+		f := g.newFleet(owner.ID, fmt.Sprintf("%s #%d", d.Name, g.NextFleetID+1), pl.X, pl.Y)
+		f.Stacks = []Stack{{id, n}}
+		fs := g.FleetStats(f)
+		f.Fuel = float64(fs.FuelCap)
+		if fs.CanColonize {
+			load := min(fs.CargoCap, pl.Pop/2/100)
+			f.Cargo.Colonists = load
+			pl.Pop -= load * 100
+		}
+		owner.Message(fmt.Sprintf("%d × %s built at %s.", n, d.Name, pl.Name))
+	}
+	return avail
+}
+
+func hasMinerals(have, need Minerals) bool {
+	for i := range have {
+		if have[i] < need[i] {
+			return false
+		}
+	}
+	return true
+}
+
+func (g *Game) completeUnit(pl *Planet, owner *Player, it QueueItem, built map[int]int) {
+	switch it.Kind {
+	case ItemMine, ItemAutoMines:
+		pl.Mines++
+	case ItemFactory, ItemAutoFactory:
+		pl.Factories++
+	case ItemDefense, ItemAutoDefenses:
+		pl.Defenses++
+	case ItemTerraform:
+		if ax := g.terraformAxis(pl, owner); ax >= 0 {
+			if pl.Env[ax] < owner.Race.Ideal[ax] {
+				pl.Env[ax]++
+			} else {
+				pl.Env[ax]--
+			}
+		}
+	case ItemShip:
+		built[it.DesignID]++
+	}
+}
+
+// ---- Population ----
+
+func (g *Game) growth() {
+	for _, pl := range g.Planets {
+		owner := g.Player(pl.Owner)
+		if owner == nil {
+			continue
+		}
+		maxPop := g.MaxPop(pl, owner)
+		if maxPop <= 0 {
+			h := owner.Habitability(pl.Env)
+			die := int(float64(pl.Pop)*(0.05+float64(-h)/400)) + 100
+			pl.Pop -= die
+		} else if pl.Pop > maxPop {
+			pl.Pop -= max(100, (pl.Pop-maxPop)/10)
+		} else {
+			crowd := 1 - float64(pl.Pop)/float64(maxPop)
+			grow := float64(pl.Pop) * owner.Race.Growth * crowd
+			pl.Pop += int(grow)
+			if pl.Pop > maxPop {
+				pl.Pop = maxPop
+			}
+		}
+		pl.Pop = pl.Pop / 100 * 100
+		if pl.Pop <= 0 {
+			owner.Message(fmt.Sprintf("The colony on %s has died out.", pl.Name))
+			g.abandon(pl)
+		}
+	}
+}
+
+// ---- Intel, elimination and score ----
+
+func (g *Game) scanners(p *Player) [][3]float64 {
+	var out [][3]float64
+	for _, pl := range g.Planets {
+		if pl.Owner == p.ID {
+			out = append(out, [3]float64{pl.X, pl.Y, g.PlanetScanRange(pl)})
+		}
+	}
+	for _, f := range g.Fleets {
+		if f.Owner == p.ID {
+			out = append(out, [3]float64{f.X, f.Y, float64(g.FleetStats(f).Scan)})
+		}
+	}
+	return out
+}
+
+func inRange(sc [][3]float64, x, y float64) bool {
+	for _, s := range sc {
+		if dist(s[0], s[1], x, y) <= s[2]+0.01 {
+			return true
+		}
+	}
+	return false
+}
+
+func (g *Game) updateIntel() {
+	for _, p := range g.Players {
+		if p.Intel == nil {
+			p.Intel = map[int]*PlanetIntel{}
+		}
+		sc := g.scanners(p)
+		for _, pl := range g.Planets {
+			if pl.Owner == p.ID || inRange(sc, pl.X, pl.Y) {
+				p.Intel[pl.ID] = &PlanetIntel{Turn: g.Turn, Owner: pl.Owner, Pop: pl.Pop, Env: pl.Env,
+					Conc: pl.Conc, Surface: pl.Surface, Mines: pl.Mines, Factories: pl.Factories, Defenses: pl.Defenses}
+			}
+		}
+	}
+}
+
+func (g *Game) checkElimination() {
+	alive := []*Player{}
+	for _, p := range g.Players {
+		if p.Eliminated {
+			continue
+		}
+		has := false
+		for _, pl := range g.Planets {
+			if pl.Owner == p.ID {
+				has = true
+				break
+			}
+		}
+		if !has {
+			// A player with only ships left can still recolonize.
+			for _, f := range g.Fleets {
+				if f.Owner == p.ID && f.Cargo.Colonists > 0 && g.FleetStats(f).CanColonize {
+					has = true
+					break
+				}
+			}
+		}
+		if !has {
+			p.Eliminated = true
+			for _, o := range g.Players {
+				o.Message(fmt.Sprintf("The %s have been eliminated from the galaxy.", p.Name))
+			}
+			for _, f := range g.Fleets {
+				if f.Owner == p.ID {
+					f.Stacks = nil
+				}
+			}
+			continue
+		}
+		alive = append(alive, p)
+	}
+	g.removeDeadFleets()
+	if len(alive) == 1 && len(g.Players) > 1 {
+		g.Status = StatusFinished
+		g.Winner = alive[0].ID
+		for _, o := range g.Players {
+			o.Message(fmt.Sprintf("The %s have conquered the galaxy and won the game!", alive[0].Name))
+		}
+	} else if len(alive) == 0 {
+		g.Status = StatusFinished
+	}
+}
+
+func (g *Game) updateScores() {
+	for _, p := range g.Players {
+		s := 0
+		for _, pl := range g.Planets {
+			if pl.Owner == p.ID {
+				s += 10 + pl.Pop/10000 + g.PlanetResources(pl)/10
+			}
+		}
+		for _, f := range g.Fleets {
+			if f.Owner == p.ID {
+				s += f.ShipCount()
+			}
+		}
+		for _, t := range p.Tech {
+			s += t * 2
+		}
+		p.Score = s
+	}
+}

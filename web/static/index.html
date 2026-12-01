@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nebula Reach</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div id="app"></div>
+
+<template id="tpl-lobby">
+  <div class="lobby">
+    <header class="hero">
+      <h1>Nebula Reach</h1>
+      <p>A turn-based strategy game of galactic expansion. Explore, colonize, research, design warships and conquer — against friends or the machine.</p>
+    </header>
+    <div class="lobby-grid">
+      <section class="card">
+        <h2>Your games</h2>
+        <div id="my-games" class="list"></div>
+      </section>
+      <section class="card">
+        <h2>Open games</h2>
+        <div id="open-games" class="list"></div>
+      </section>
+      <section class="card">
+        <h2>Create a game</h2>
+        <form id="create-form" class="form">
+          <label>Galaxy name <input name="name" maxlength="32" placeholder="New Galaxy"></label>
+          <label>Your empire name <input name="playerName" maxlength="32" required placeholder="Terran Accord"></label>
+          <label>Species <select name="archetype" class="arch-select"></select></label>
+          <p class="arch-desc muted"></p>
+          <label>Galaxy size
+            <select name="size">
+              <option value="tiny">Tiny (20 stars)</option>
+              <option value="small" selected>Small (36 stars)</option>
+              <option value="medium">Medium (64 stars)</option>
+              <option value="large">Large (110 stars)</option>
+            </select>
+          </label>
+          <div class="row">
+            <label>Human players <input name="maxPlayers" type="number" min="1" max="8" value="2"></label>
+            <label>AI opponents <input name="numAI" type="number" min="0" max="7" value="2"></label>
+          </div>
+          <label>Turn deadline (hours, 0 = wait for everyone) <input name="turnHours" type="number" min="0" max="336" value="0"></label>
+          <button type="submit" class="primary">Create game</button>
+        </form>
+      </section>
+    </div>
+    <footer class="muted">An original game in the classic 4X tradition.</footer>
+  </div>
+</template>
+
+<template id="tpl-game">
+  <div class="game">
+    <div class="topbar">
+      <a href="#/" class="brand">Nebula Reach</a>
+      <span id="tb-name"></span>
+      <span id="tb-turn" class="pill"></span>
+      <span id="tb-stats" class="muted"></span>
+      <span class="spacer"></span>
+      <span id="tb-players" class="players"></span>
+      <button id="btn-generate" class="hidden" title="Host: generate the turn now">Force turn</button>
+      <button id="btn-submit" class="primary">Submit turn</button>
+    </div>
+    <div class="main">
+      <div class="mapwrap">
+        <canvas id="map"></canvas>
+        <div class="map-tools">
+          <button data-tool="fit" title="Fit galaxy">⤢</button>
+          <label><input type="checkbox" id="opt-scan"> Scan ranges</label>
+          <label><input type="checkbox" id="opt-hab" checked> Habitability</label>
+          <label><input type="checkbox" id="opt-names" checked> Names</label>
+        </div>
+        <div id="map-hint" class="map-hint"></div>
+      </div>
+      <aside class="side">
+        <nav class="tabs">
+          <button data-tab="select" class="active">Selection</button>
+          <button data-tab="empire">Empire</button>
+          <button data-tab="research">Research</button>
+          <button data-tab="designs">Designs</button>
+          <button data-tab="messages">Messages <span id="msg-count" class="badge"></span></button>
+          <button data-tab="scores">Scores</button>
+        </nav>
+        <div id="panel" class="panel"></div>
+      </aside>
+    </div>
+  </div>
+</template>
+
+<div id="toast"></div>
+<script src="/app.js"></script>
+</body>
+</html>

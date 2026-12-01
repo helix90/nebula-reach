@@ -1,0 +1,237 @@
+package game
+
+import "time"
+
+// The view types are what a single player is allowed to see.
+
+type PlayerSummary struct {
+	ID         int    `json:"id"`
+	Name       string `json:"name"`
+	Color      string `json:"color"`
+	IsAI       bool   `json:"isAI"`
+	IsHost     bool   `json:"isHost"`
+	Archetype  string `json:"archetype"`
+	Submitted  bool   `json:"submitted"`
+	Eliminated bool   `json:"eliminated"`
+	Score      int    `json:"score"`
+}
+
+type PlanetView struct {
+	ID        int         `json:"id"`
+	Name      string      `json:"name"`
+	X         float64     `json:"x"`
+	Y         float64     `json:"y"`
+	Known     bool        `json:"known"`
+	SeenTurn  int         `json:"seenTurn"`
+	Owner     int         `json:"owner"`
+	Pop       int         `json:"pop"`
+	Env       [NumEnv]int `json:"env"`
+	Hab       int         `json:"hab"`
+	Conc      Minerals    `json:"conc"`
+	Surface   Minerals    `json:"surface"`
+	Mines     int         `json:"mines"`
+	Factories int         `json:"factories"`
+	Defenses  int         `json:"defenses"`
+	Homeworld bool        `json:"homeworld,omitempty"`
+	// Owned-planet details.
+	MaxPop    int         `json:"maxPop,omitempty"`
+	Resources int         `json:"resources,omitempty"`
+	MineRate  Minerals    `json:"mineRate,omitempty"`
+	InstCap   int         `json:"instCap,omitempty"`
+	ScanRange float64     `json:"scanRange,omitempty"`
+	Queue     []QueueItem `json:"queue,omitempty"`
+}
+
+type StackView struct {
+	DesignID int    `json:"designId"`
+	Name     string `json:"name"`
+	Hull     string `json:"hull"`
+	Count    int    `json:"count"`
+}
+
+type FleetView struct {
+	ID        int         `json:"id"`
+	Owner     int         `json:"owner"`
+	Name      string      `json:"name"`
+	X         float64     `json:"x"`
+	Y         float64     `json:"y"`
+	Stacks    []StackView `json:"stacks"`
+	Ships     int         `json:"ships"`
+	Mass      int         `json:"mass"`
+	Own       bool        `json:"own"`
+	Cargo     *Cargo      `json:"cargo,omitempty"`
+	Fuel      float64     `json:"fuel,omitempty"`
+	Stats     *FleetStats `json:"stats,omitempty"`
+	Waypoints []Waypoint  `json:"waypoints,omitempty"`
+	PlanetID  int         `json:"planetId"`
+}
+
+type DesignView struct {
+	Design
+	Stats DesignStats `json:"stats"`
+}
+
+type SelfView struct {
+	ID          int            `json:"id"`
+	Name        string         `json:"name"`
+	Race        Race           `json:"race"`
+	Tolerance   int            `json:"tolerance"`
+	Tech        [NumFields]int `json:"tech"`
+	Progress    [NumFields]int `json:"progress"`
+	NextCost    [NumFields]int `json:"nextCost"`
+	Researching int            `json:"researching"`
+	ResearchPct int            `json:"researchPct"`
+	Designs     []DesignView   `json:"designs"`
+	Messages    []string       `json:"messages"`
+	Submitted   bool           `json:"submitted"`
+	Eliminated  bool           `json:"eliminated"`
+	Totals      EmpireTotals   `json:"totals"`
+}
+
+type EmpireTotals struct {
+	Planets   int      `json:"planets"`
+	Pop       int      `json:"pop"`
+	Resources int      `json:"resources"`
+	Research  int      `json:"research"`
+	Minerals  Minerals `json:"minerals"`
+	Ships     int      `json:"ships"`
+}
+
+type Catalog struct {
+	Hulls      []Hull               `json:"hulls"`
+	Components []Component          `json:"components"`
+	Installs   map[string]BuildCost `json:"installs"`
+	Fields     [NumFields]string    `json:"fields"`
+	Minerals   [NumMinerals]string  `json:"minerals"`
+	EnvNames   [NumEnv]string       `json:"envNames"`
+	Archetypes []Archetype          `json:"archetypes"`
+}
+
+func GetCatalog() Catalog {
+	return Catalog{Hulls: Hulls, Components: Components, Installs: InstallationCosts, Fields: FieldNames,
+		Minerals: MineralNames, EnvNames: EnvNames, Archetypes: Archetypes}
+}
+
+type GameView struct {
+	ID           string          `json:"id"`
+	Name         string          `json:"name"`
+	Status       string          `json:"status"`
+	Turn         int             `json:"turn"`
+	Width        float64         `json:"width"`
+	Height       float64         `json:"height"`
+	Settings     Settings        `json:"settings"`
+	Winner       int             `json:"winner"`
+	TurnDeadline *time.Time      `json:"turnDeadline,omitempty"`
+	Players      []PlayerSummary `json:"players"`
+	Me           *SelfView       `json:"me,omitempty"`
+	Planets      []PlanetView    `json:"planets,omitempty"`
+	Fleets       []FleetView     `json:"fleets,omitempty"`
+}
+
+func (g *Game) Summary() []PlayerSummary {
+	out := make([]PlayerSummary, 0, len(g.Players))
+	for _, p := range g.Players {
+		out = append(out, PlayerSummary{ID: p.ID, Name: p.Name, Color: p.Color, IsAI: p.IsAI, IsHost: p.IsHost,
+			Archetype: p.Race.Archetype, Submitted: p.Submitted, Eliminated: p.Eliminated, Score: p.Score})
+	}
+	return out
+}
+
+// ViewFor builds the fog-of-war filtered state for one player (nil = spectator/lobby).
+func (g *Game) ViewFor(p *Player) GameView {
+	v := GameView{ID: g.ID, Name: g.Name, Status: g.Status, Turn: g.Turn, Width: g.Width, Height: g.Height,
+		Settings: g.Settings, Winner: g.Winner, Players: g.Summary()}
+	v.Settings.Seed = 0
+	if !g.TurnDeadline.IsZero() {
+		t := g.TurnDeadline
+		v.TurnDeadline = &t
+	}
+	if p == nil || g.Status == StatusLobby {
+		return v
+	}
+	me := &SelfView{ID: p.ID, Name: p.Name, Race: p.Race, Tolerance: p.EffectiveTolerance(), Tech: p.Tech,
+		Progress: p.Progress, Researching: p.Researching, ResearchPct: p.ResearchPct,
+		Messages: p.Messages, Submitted: p.Submitted, Eliminated: p.Eliminated}
+	for i := 0; i < NumFields; i++ {
+		me.NextCost[i] = ResearchCost(p.Tech[i])
+	}
+	for _, d := range p.Designs {
+		me.Designs = append(me.Designs, DesignView{*d, d.Stats()})
+	}
+	v.Me = me
+
+	for _, pl := range g.Planets {
+		pv := PlanetView{ID: pl.ID, Name: pl.Name, X: pl.X, Y: pl.Y, Owner: -1}
+		if in := p.Intel[pl.ID]; in != nil {
+			pv.Known = true
+			pv.SeenTurn = in.Turn
+			pv.Owner = in.Owner
+			pv.Pop = in.Pop
+			pv.Env = in.Env
+			pv.Hab = p.Habitability(in.Env)
+			pv.Conc = in.Conc
+			pv.Surface = in.Surface
+			pv.Mines, pv.Factories, pv.Defenses = in.Mines, in.Factories, in.Defenses
+		}
+		if pl.Owner == p.ID {
+			pv.Known, pv.SeenTurn, pv.Owner = true, g.Turn, p.ID
+			pv.Pop, pv.Env, pv.Hab = pl.Pop, pl.Env, p.Habitability(pl.Env)
+			pv.Conc, pv.Surface = pl.Conc, pl.Surface
+			pv.Mines, pv.Factories, pv.Defenses = pl.Mines, pl.Factories, pl.Defenses
+			pv.Homeworld = pl.Homeworld
+			pv.MaxPop = g.MaxPop(pl, p)
+			pv.Resources = g.PlanetResources(pl)
+			pv.MineRate = g.MineOutput(pl)
+			pv.InstCap = g.InstallationCap(pl, p)
+			pv.ScanRange = g.PlanetScanRange(pl)
+			pv.Queue = pl.Queue
+			me.Totals.Planets++
+			me.Totals.Pop += pl.Pop
+			me.Totals.Resources += pv.Resources
+			me.Totals.Research += pv.Resources * p.ResearchPct / 100
+			me.Totals.Minerals = me.Totals.Minerals.Add(pl.Surface)
+		}
+		v.Planets = append(v.Planets, pv)
+	}
+
+	sc := g.scanners(p)
+	for _, f := range g.Fleets {
+		own := f.Owner == p.ID
+		if !own && !inRange(sc, f.X, f.Y) {
+			continue
+		}
+		owner := g.Players[f.Owner]
+		fv := FleetView{ID: f.ID, Owner: f.Owner, X: f.X, Y: f.Y, Own: own, Ships: f.ShipCount(), PlanetID: -1}
+		if pl := g.PlanetAt(f.X, f.Y); pl != nil {
+			fv.PlanetID = pl.ID
+		}
+		fs := g.FleetStats(f)
+		fv.Mass = fs.Mass
+		for _, s := range f.Stacks {
+			d := owner.Design(s.DesignID)
+			sv := StackView{Count: s.Count}
+			if d != nil {
+				sv.Hull = HullByID(d.Hull).Name
+				if own {
+					sv.DesignID, sv.Name = d.ID, d.Name
+				} else {
+					sv.Name = sv.Hull
+				}
+			}
+			fv.Stacks = append(fv.Stacks, sv)
+		}
+		if own {
+			fv.Name = f.Name
+			c := f.Cargo
+			fv.Cargo = &c
+			fv.Fuel = f.Fuel
+			fv.Stats = &fs
+			fv.Waypoints = f.Waypoints
+			me.Totals.Ships += fv.Ships
+		} else {
+			fv.Name = owner.Name + " fleet"
+		}
+		v.Fleets = append(v.Fleets, fv)
+	}
+	return v
+}

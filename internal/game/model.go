@@ -1,0 +1,476 @@
+package game
+
+import (
+	"math"
+	"time"
+)
+
+const (
+	StatusLobby    = "lobby"
+	StatusActive   = "active"
+	StatusFinished = "finished"
+)
+
+type Settings struct {
+	Size       string `json:"size"` // small, medium, large
+	MaxPlayers int    `json:"maxPlayers"`
+	NumAI      int    `json:"numAI"`
+	TurnHours  int    `json:"turnHours"` // 0 = no deadline
+	Seed       int64  `json:"seed"`
+}
+
+type Game struct {
+	ID           string    `json:"id"`
+	Name         string    `json:"name"`
+	Status       string    `json:"status"`
+	Turn         int       `json:"turn"`
+	Settings     Settings  `json:"settings"`
+	Width        float64   `json:"width"`
+	Height       float64   `json:"height"`
+	Players      []*Player `json:"players"`
+	Planets      []*Planet `json:"planets"`
+	Fleets       []*Fleet  `json:"fleets"`
+	NextFleetID  int       `json:"nextFleetId"`
+	Winner       int       `json:"winner"`
+	CreatedAt    time.Time `json:"createdAt"`
+	TurnDeadline time.Time `json:"turnDeadline"`
+}
+
+type Race struct {
+	Name      string      `json:"name"`
+	Archetype string      `json:"archetype"`
+	Ideal     [NumEnv]int `json:"ideal"`
+	Tolerance int         `json:"tolerance"`
+	Growth    float64     `json:"growth"`
+	ResMult   float64     `json:"resMult"`
+	MineMult  float64     `json:"mineMult"`
+	SciMult   float64     `json:"sciMult"`
+}
+
+type PlanetIntel struct {
+	Turn      int         `json:"turn"`
+	Owner     int         `json:"owner"`
+	Pop       int         `json:"pop"`
+	Env       [NumEnv]int `json:"env"`
+	Conc      Minerals    `json:"conc"`
+	Surface   Minerals    `json:"surface"`
+	Mines     int         `json:"mines"`
+	Factories int         `json:"factories"`
+	Defenses  int         `json:"defenses"`
+}
+
+type Player struct {
+	ID          int                  `json:"id"`
+	Name        string               `json:"name"`
+	Token       string               `json:"token"`
+	Color       string               `json:"color"`
+	IsAI        bool                 `json:"isAI"`
+	IsHost      bool                 `json:"isHost"`
+	Race        Race                 `json:"race"`
+	Submitted   bool                 `json:"submitted"`
+	Eliminated  bool                 `json:"eliminated"`
+	Tech        [NumFields]int       `json:"tech"`
+	Progress    [NumFields]int       `json:"progress"`
+	Researching int                  `json:"researching"`
+	ResearchPct int                  `json:"researchPct"`
+	Designs     []*Design            `json:"designs"`
+	NextDesign  int                  `json:"nextDesign"`
+	Messages    []string             `json:"messages"`
+	Intel       map[int]*PlanetIntel `json:"intel"`
+	Score       int                  `json:"score"`
+}
+
+type QueueItem struct {
+	Kind     string   `json:"kind"`
+	DesignID int      `json:"designId,omitempty"`
+	Count    int      `json:"count"`
+	ResPaid  int      `json:"resPaid"`
+	MinPaid  Minerals `json:"minPaid"`
+}
+
+type Planet struct {
+	ID        int         `json:"id"`
+	Name      string      `json:"name"`
+	X         float64     `json:"x"`
+	Y         float64     `json:"y"`
+	Env       [NumEnv]int `json:"env"`
+	Conc      Minerals    `json:"conc"`
+	Surface   Minerals    `json:"surface"`
+	Owner     int         `json:"owner"`
+	Pop       int         `json:"pop"`
+	Mines     int         `json:"mines"`
+	Factories int         `json:"factories"`
+	Defenses  int         `json:"defenses"`
+	Homeworld bool        `json:"homeworld"`
+	Queue     []QueueItem `json:"queue"`
+}
+
+type Design struct {
+	ID    int      `json:"id"`
+	Name  string   `json:"name"`
+	Hull  string   `json:"hull"`
+	Slots []string `json:"slots"`
+}
+
+type Stack struct {
+	DesignID int `json:"designId"`
+	Count    int `json:"count"`
+}
+
+type Cargo struct {
+	Minerals  Minerals `json:"minerals"`
+	Colonists int      `json:"colonists"` // in kT; 1 kT = 100 colonists
+}
+
+func (c Cargo) Total() int { return c.Minerals.Total() + c.Colonists }
+
+const (
+	TaskNone     = ""
+	TaskColonize = "colonize"
+	TaskUnload   = "unload"
+)
+
+type Waypoint struct {
+	X        float64 `json:"x"`
+	Y        float64 `json:"y"`
+	PlanetID int     `json:"planetId"` // -1 for deep space
+	Warp     int     `json:"warp"`
+	Task     string  `json:"task"`
+}
+
+type Fleet struct {
+	ID        int        `json:"id"`
+	Owner     int        `json:"owner"`
+	Name      string     `json:"name"`
+	X         float64    `json:"x"`
+	Y         float64    `json:"y"`
+	Stacks    []Stack    `json:"stacks"`
+	Cargo     Cargo      `json:"cargo"`
+	Fuel      float64    `json:"fuel"`
+	Waypoints []Waypoint `json:"waypoints"`
+}
+
+// ---- Design statistics ----
+
+type DesignStats struct {
+	Mass        int       `json:"mass"`
+	Armor       int       `json:"armor"`
+	Shield      int       `json:"shield"`
+	Damage      int       `json:"damage"`
+	IdealWarp   int       `json:"idealWarp"`
+	MaxWarp     int       `json:"maxWarp"`
+	Fuel        int       `json:"fuel"`
+	Cargo       int       `json:"cargo"`
+	Scan        int       `json:"scan"`
+	CanColonize bool      `json:"canColonize"`
+	Cost        BuildCost `json:"cost"`
+	Engines     int       `json:"engines"`
+}
+
+func (d *Design) Stats() DesignStats {
+	var s DesignStats
+	h := HullByID(d.Hull)
+	if h == nil {
+		return s
+	}
+	s.Mass = h.Mass
+	s.Armor = h.Armor
+	s.Fuel = h.Fuel
+	s.Cargo = h.Cargo
+	s.Cost = BuildCost{h.Cost, h.Minerals}
+	minIdeal, minMax := 0, 0
+	for _, cid := range d.Slots {
+		c := ComponentByID(cid)
+		if c == nil {
+			continue
+		}
+		s.Mass += c.Mass
+		s.Cost.Resources += c.Cost
+		s.Cost.Minerals = s.Cost.Minerals.Add(c.Minerals)
+		switch c.Kind {
+		case KindEngine:
+			s.Engines++
+			if minIdeal == 0 || c.IdealWarp < minIdeal {
+				minIdeal = c.IdealWarp
+			}
+			if minMax == 0 || c.MaxWarp < minMax {
+				minMax = c.MaxWarp
+			}
+		case KindWeapon:
+			s.Damage += c.Damage
+		case KindShield:
+			s.Shield += c.Shield
+		case KindArmor:
+			s.Armor += c.Armor
+		case KindScanner:
+			if c.Scan > s.Scan {
+				s.Scan = c.Scan
+			}
+		case KindFuel:
+			s.Fuel += c.Fuel
+		case KindCargo:
+			s.Cargo += c.Cargo
+		case KindColony:
+			s.Cargo += c.Cargo
+			s.CanColonize = true
+		}
+	}
+	s.IdealWarp, s.MaxWarp = minIdeal, minMax
+	// Every hull has a tiny passive sensor.
+	if s.Scan == 0 {
+		s.Scan = 15
+	}
+	return s
+}
+
+// ---- Lookups ----
+
+func (g *Game) Player(id int) *Player {
+	if id < 0 || id >= len(g.Players) {
+		return nil
+	}
+	return g.Players[id]
+}
+
+func (g *Game) Planet(id int) *Planet {
+	if id < 0 || id >= len(g.Planets) {
+		return nil
+	}
+	return g.Planets[id]
+}
+
+func (g *Game) Fleet(id int) *Fleet {
+	for _, f := range g.Fleets {
+		if f.ID == id {
+			return f
+		}
+	}
+	return nil
+}
+
+func (p *Player) Design(id int) *Design {
+	for _, d := range p.Designs {
+		if d.ID == id {
+			return d
+		}
+	}
+	return nil
+}
+
+func (p *Player) HasTech(r Requirement) bool { return p.Tech[r.Field] >= r.Level }
+
+// PlanetAt returns the planet at the fleet's exact location, if any.
+func (g *Game) PlanetAt(x, y float64) *Planet {
+	for _, p := range g.Planets {
+		if math.Abs(p.X-x) < 0.01 && math.Abs(p.Y-y) < 0.01 {
+			return p
+		}
+	}
+	return nil
+}
+
+func dist(x1, y1, x2, y2 float64) float64 {
+	return math.Hypot(x2-x1, y2-y1)
+}
+
+// ---- Habitability & economy ----
+
+// EffectiveTolerance grows with Biotech research.
+func (p *Player) EffectiveTolerance() int {
+	return p.Race.Tolerance + 2*p.Tech[FieldBiotech]
+}
+
+// Habitability returns a value from -100 to 100 for how well a player's race
+// can live in the given environment.
+func (p *Player) Habitability(env [NumEnv]int) int {
+	tol := float64(p.EffectiveTolerance())
+	worst := 1.0
+	penalty := 0.0
+	for i := 0; i < NumEnv; i++ {
+		d := math.Abs(float64(env[i] - p.Race.Ideal[i]))
+		if d > tol {
+			penalty += (d - tol) / tol
+			continue
+		}
+		v := 1 - (d/tol)*0.8
+		if v < worst {
+			worst = v
+		}
+	}
+	if penalty > 0 {
+		h := -int(math.Ceil(penalty * 50))
+		if h < -100 {
+			h = -100
+		}
+		return h
+	}
+	return int(math.Round(worst * 100))
+}
+
+const BasePlanetCapacity = 1_000_000
+
+func (g *Game) MaxPop(pl *Planet, owner *Player) int {
+	h := owner.Habitability(pl.Env)
+	if h <= 0 {
+		return 0
+	}
+	cap := BasePlanetCapacity * h / 100
+	if pl.Homeworld && cap < BasePlanetCapacity/2 {
+		cap = BasePlanetCapacity / 2
+	}
+	return cap
+}
+
+func operable(pop int) int { return pop / 1000 }
+
+// PlanetResources returns the number of resources a planet produces per turn.
+func (g *Game) PlanetResources(pl *Planet) int {
+	owner := g.Player(pl.Owner)
+	if owner == nil {
+		return 0
+	}
+	workers := pl.Pop / 1000
+	fac := pl.Factories
+	if op := operable(pl.Pop); fac > op {
+		fac = op
+	}
+	energyBonus := 1 + 0.03*float64(owner.Tech[FieldEnergy])
+	return int(float64(workers+fac) * owner.Race.ResMult * energyBonus)
+}
+
+// MineOutput returns the minerals extracted per turn.
+func (g *Game) MineOutput(pl *Planet) Minerals {
+	var out Minerals
+	owner := g.Player(pl.Owner)
+	if owner == nil {
+		return out
+	}
+	mines := pl.Mines
+	if op := operable(pl.Pop); mines > op {
+		mines = op
+	}
+	for i := range out {
+		out[i] = int(float64(mines*pl.Conc[i]) / 50 * owner.Race.MineMult)
+	}
+	return out
+}
+
+func (g *Game) InstallationCap(pl *Planet, owner *Player) int {
+	return g.MaxPop(pl, owner) / 1000
+}
+
+func (g *Game) PlanetScanRange(pl *Planet) float64 {
+	owner := g.Player(pl.Owner)
+	if owner == nil {
+		return 0
+	}
+	return 40 + 12*float64(owner.Tech[FieldElectronics])
+}
+
+// ---- Fleet helpers ----
+
+type FleetStats struct {
+	Ships       int  `json:"ships"`
+	Mass        int  `json:"mass"`
+	MaxWarp     int  `json:"maxWarp"`
+	IdealWarp   int  `json:"idealWarp"`
+	FuelCap     int  `json:"fuelCap"`
+	CargoCap    int  `json:"cargoCap"`
+	Scan        int  `json:"scan"`
+	Damage      int  `json:"damage"`
+	Armor       int  `json:"armor"`
+	Shield      int  `json:"shield"`
+	CanColonize bool `json:"canColonize"`
+}
+
+func (g *Game) FleetStats(f *Fleet) FleetStats {
+	var fs FleetStats
+	owner := g.Player(f.Owner)
+	if owner == nil {
+		return fs
+	}
+	for _, s := range f.Stacks {
+		d := owner.Design(s.DesignID)
+		if d == nil || s.Count <= 0 {
+			continue
+		}
+		ds := d.Stats()
+		fs.Ships += s.Count
+		fs.Mass += ds.Mass * s.Count
+		fs.FuelCap += ds.Fuel * s.Count
+		fs.CargoCap += ds.Cargo * s.Count
+		fs.Damage += ds.Damage * s.Count
+		fs.Armor += ds.Armor * s.Count
+		fs.Shield += ds.Shield * s.Count
+		if ds.Scan > fs.Scan {
+			fs.Scan = ds.Scan
+		}
+		if ds.CanColonize {
+			fs.CanColonize = true
+		}
+		if fs.MaxWarp == 0 || ds.MaxWarp < fs.MaxWarp {
+			fs.MaxWarp = ds.MaxWarp
+		}
+		if fs.IdealWarp == 0 || ds.IdealWarp < fs.IdealWarp {
+			fs.IdealWarp = ds.IdealWarp
+		}
+	}
+	fs.Mass += f.Cargo.Total()
+	if owner.Tech[FieldElectronics] > 0 && fs.Scan > 15 {
+		fs.Scan += owner.Tech[FieldElectronics] * 3
+	}
+	return fs
+}
+
+// FuelPerLY returns the fuel used per light-year at the given warp.
+func FuelPerLY(mass, warp, ideal int) float64 {
+	if warp <= 1 {
+		return 0
+	}
+	mult := 0.5 * float64(warp) / float64(max(ideal, 1))
+	if warp > ideal {
+		over := float64(warp - ideal)
+		mult = 1 + over*over*1.5
+	}
+	return float64(mass) / 100 * mult
+}
+
+func (f *Fleet) removeEmptyStacks() {
+	out := f.Stacks[:0]
+	for _, s := range f.Stacks {
+		if s.Count > 0 {
+			out = append(out, s)
+		}
+	}
+	f.Stacks = out
+}
+
+func (f *Fleet) ShipCount() int {
+	n := 0
+	for _, s := range f.Stacks {
+		n += s.Count
+	}
+	return n
+}
+
+func (g *Game) newFleet(owner int, name string, x, y float64) *Fleet {
+	g.NextFleetID++
+	f := &Fleet{ID: g.NextFleetID, Owner: owner, Name: name, X: x, Y: y}
+	g.Fleets = append(g.Fleets, f)
+	return f
+}
+
+func (g *Game) removeDeadFleets() {
+	out := g.Fleets[:0]
+	for _, f := range g.Fleets {
+		f.removeEmptyStacks()
+		if len(f.Stacks) > 0 {
+			out = append(out, f)
+		}
+	}
+	g.Fleets = out
+}
+
+func (p *Player) Message(format string) {
+	p.Messages = append(p.Messages, format)
+}
