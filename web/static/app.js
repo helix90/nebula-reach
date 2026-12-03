@@ -282,6 +282,11 @@ class GameUI {
     $('#btn-generate').classList.toggle('hidden', !(meP.isHost && v.status === 'active'));
     const n = (me.messages || []).length;
     $('#msg-count').textContent = n || '';
+    const nb = (v.battles || []).length;
+    const bb = $('#tb-battles');
+    bb.classList.toggle('hidden', nb === 0);
+    bb.textContent = `⚔ ${nb} battle${nb === 1 ? '' : 's'}`;
+    bb.onclick = () => { if (nb === 1) this.replay(0); else { this.tab = 'messages'; this.renderPanel(); } };
   }
 
   // ---------- map ----------
@@ -861,7 +866,19 @@ class GameUI {
 
   panelMessages(el) {
     const m = this.me.messages || [];
-    el.innerHTML = `<h3>Turn ${this.view.turn} report</h3>` + (m.length ? m.map((x) => `<div class="msg">${esc(x)}</div>`).join('') : '<p class="muted">Nothing to report.</p>');
+    const battles = this.view.battles || [];
+    let k = 0;
+    el.innerHTML = `<h3>Turn ${this.view.turn} report</h3>` + (m.length ? m.map((x) => {
+      // Battle reports appear in the same order as the recorded battles.
+      const replay = x.startsWith('Battle at ') && battles[k] ? `<button class="small primary" data-replay="${k++}">▶ Replay</button> ` : '';
+      return `<div class="msg">${replay}${esc(x)}</div>`;
+    }).join('') : '<p class="muted">Nothing to report.</p>');
+    $$('[data-replay]', el).forEach((b) => (b.onclick = () => this.replay(+b.dataset.replay)));
+  }
+
+  replay(i) {
+    const b = (this.view.battles || [])[i];
+    if (b) new BattleViewer(b, this.view.players, this.me.id);
   }
 
   panelScores(el) {

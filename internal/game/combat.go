@@ -20,6 +20,62 @@ const (
 	defenseHP      = 60
 )
 
+// ---- Battle recordings for the replay viewer ----
+
+// BattleUnit describes one combatant in a recorded battle.
+type BattleUnit struct {
+	Owner     int     `json:"owner"`
+	Name      string  `json:"name"` // design name (owner only; others see the hull)
+	Hull      string  `json:"hull"`
+	Planet    bool    `json:"planet,omitempty"`
+	Start     int     `json:"start"`
+	Range     float64 `json:"range"`
+	Speed     float64 `json:"speed"`
+	ShieldMax float64 `json:"shieldMax"`
+}
+
+// UnitState is a unit's state at the end of a round.
+type UnitState struct {
+	X      float64 `json:"x"`
+	Y      float64 `json:"y"`
+	Count  int     `json:"n"`
+	Shield float64 `json:"s"`
+	Fled   bool    `json:"f,omitempty"`
+}
+
+// Shot is the combined fire of one weapon type from one unit at one target.
+type Shot struct {
+	From   int    `json:"from"`
+	To     int    `json:"to"`
+	Damage int    `json:"dmg"`
+	Kills  int    `json:"kills,omitempty"`
+	Class  string `json:"class"`
+}
+
+type BattleRound struct {
+	Units []UnitState `json:"units"`
+	Shots []Shot      `json:"shots,omitempty"`
+}
+
+// BattleRecord is a full replay of one battle. Rounds[0] is the deployment.
+type BattleRecord struct {
+	ID      int           `json:"id"`
+	Turn    int           `json:"turn"`
+	Where   string        `json:"where"`
+	Players []int         `json:"players"`
+	Units   []BattleUnit  `json:"units"`
+	Rounds  []BattleRound `json:"rounds"`
+}
+
+func snapshot(units []*combatant) []UnitState {
+	out := make([]UnitState, len(units))
+	for i, u := range units {
+		out[i] = UnitState{X: math.Round(u.x*100) / 100, Y: math.Round(u.y*100) / 100, Count: u.count,
+			Shield: math.Round(u.shield), Fled: u.fled}
+	}
+	return out
+}
+
 // battleTrace, when set (in tests), observes each round of every battle.
 var battleTrace func(round int, units []*combatant)
 
@@ -37,6 +93,7 @@ type combatant struct {
 	stack     int
 	planet    *Planet
 	name      string
+	hull      string
 	x, y      float64
 	speed     float64
 	armor     float64 // per ship / per defense
@@ -133,7 +190,7 @@ func (g *Game) newShipCombatant(f *Fleet, idx int) *combatant {
 	shieldMult := 1 + 0.05*float64(owner.Tech[FieldEnergy])
 	wpnMult := 1 + 0.03*float64(owner.Tech[FieldWeapons])
 	accBonus := float64(ds.Targeting+owner.Tech[FieldElectronics]) / 100
-	c := &combatant{owner: f.Owner, fleet: f, stack: idx, name: d.Name, speed: ds.Speed,
+	c := &combatant{owner: f.Owner, fleet: f, stack: idx, name: d.Name, hull: HullByID(d.Hull).Name, speed: ds.Speed,
 		armor: float64(max(1, ds.Armor)), count: s.Count, start: s.Count}
 	c.shieldMax = float64(ds.Shield) * shieldMult * float64(s.Count)
 	c.shield = c.shieldMax
@@ -177,7 +234,7 @@ func (g *Game) battle(rng *rand.Rand, x, y float64, fleets []*Fleet, pl *Planet)
 	if pl != nil && pl.Owner >= 0 && pl.Defenses > 0 {
 		owner := g.Players[pl.Owner]
 		w := float64(owner.Tech[FieldWeapons])
-		units = append(units, &combatant{owner: pl.Owner, planet: pl, name: "defenses",
+		units = append(units, &combatant{owner: pl.Owner, planet: pl, name: pl.Name + " defenses", hull: "Planetary defenses",
 			armor: defenseHP * (1 + 0.1*float64(owner.Tech[FieldEnergy])), count: pl.Defenses, start: pl.Defenses,
 			weapons:  []weaponGroup{{dmg: 4 * (1 + 0.1*w), rng: 3 + w/5, class: ClassKinetic, accuracy: 1, perShip: 1}},
 			maxRange: 3 + w/5})
@@ -220,6 +277,24 @@ func (g *Game) battle(rng *rand.Rand, x, y float64, fleets []*Fleet, pl *Planet)
 		}
 	}
 
+	rec := &BattleRecord{ID: len(g.Battles) + 1, Turn: g.Turn, Where: fmt.Sprintf("deep space (%.0f, %.0f)", x, y)}
+	if pl != nil {
+		rec.Where = pl.Name
+	}
+	index := map[*combatant]int{}
+	inBattle := map[int]bool{}
+	for i, u := range units {
+		index[u] = i
+		rec.Units = append(rec.Units, BattleUnit{Owner: u.owner, Name: u.name, Hull: u.hull, Planet: u.planet != nil,
+			Start: u.start, Range: u.maxRange, Speed: u.speed, ShieldMax: math.Round(u.shieldMax)})
+		if !inBattle[u.owner] {
+			inBattle[u.owner] = true
+			rec.Players = append(rec.Players, u.owner)
+		}
+	}
+	sort.Ints(rec.Players)
+	rec.Rounds = append(rec.Rounds, BattleRound{Units: snapshot(units)})
+
 	rounds := 0
 	for round := 1; round <= battleRounds; round++ {
 		if !battleContinues(units) {
@@ -251,6 +326,12 @@ func (g *Game) battle(rng *rand.Rand, x, y float64, fleets []*Fleet, pl *Planet)
 			}
 		}
 		// Fire. Everyone alive at the start of the round shoots.
+		type shotKey struct {
+			from, to int
+			class    string
+		}
+		fire := map[shotKey]*Shot{}
+		var fireOrder []shotKey
 		shots := map[*combatant]int{}
 		for _, u := range units {
 			if u.alive() {
@@ -281,7 +362,17 @@ func (g *Game) battle(rng *rand.Rand, x, y float64, fleets []*Fleet, pl *Planet)
 						// Beams lose up to 30% of their punch at maximum range.
 						d *= 1 - 0.3*math.Min(1, u.dist(t)/math.Max(w.rng, 0.1))
 					}
+					before := t.count
 					over := t.hit(d, bypass)
+					k := shotKey{index[u], index[t], w.class}
+					sh := fire[k]
+					if sh == nil {
+						sh = &Shot{From: k.from, To: k.to, Class: w.class}
+						fire[k] = sh
+						fireOrder = append(fireOrder, k)
+					}
+					sh.Damage += int(math.Round(d - over))
+					sh.Kills += before - t.count
 					if over <= 0 {
 						break
 					}
@@ -289,11 +380,17 @@ func (g *Game) battle(rng *rand.Rand, x, y float64, fleets []*Fleet, pl *Planet)
 				}
 			}
 		}
+		br := BattleRound{Units: snapshot(units)}
+		for _, k := range fireOrder {
+			br.Shots = append(br.Shots, *fire[k])
+		}
+		rec.Rounds = append(rec.Rounds, br)
 		if battleTrace != nil {
 			battleTrace(round, units)
 		}
 	}
 
+	g.Battles = append(g.Battles, rec)
 	g.reportBattle(x, y, pl, units, rounds)
 }
 

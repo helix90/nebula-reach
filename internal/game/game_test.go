@@ -2,6 +2,7 @@ package game
 
 import (
 	"encoding/json"
+	"math"
 	"math/rand"
 	"testing"
 )
@@ -359,5 +360,53 @@ func TestUnarmedShipsCanEscape(t *testing.T) {
 	_, fa, _ := duel(t, runner, hunter, 1, 2)
 	if fa.ShipCount() != 1 {
 		t.Error("a fast unarmed scout should escape slow short-range hunters")
+	}
+}
+
+func TestBattleRecording(t *testing.T) {
+	sniper := Design{Hull: "corvette", Slots: []string{"gimbal", "lance", "lance", "nanoweave"}}
+	brawler := Design{Hull: "corvette", Slots: []string{"ion", "plasma", "plasma", "nanoweave"}}
+	g, _, fb := duel(t, sniper, brawler, 3, 3)
+	if len(g.Battles) != 1 {
+		t.Fatalf("battles = %d", len(g.Battles))
+	}
+	b := g.Battles[0]
+	if len(b.Units) != 2 || len(b.Rounds) < 2 || len(b.Players) != 2 {
+		t.Fatalf("bad record: units=%d rounds=%d players=%v", len(b.Units), len(b.Rounds), b.Players)
+	}
+	first, last := b.Rounds[0], b.Rounds[len(b.Rounds)-1]
+	if d := math.Hypot(first.Units[0].X-first.Units[1].X, first.Units[0].Y-first.Units[1].Y); d < 9 {
+		t.Errorf("sides should deploy ~10 apart, got %.1f", d)
+	}
+	if last.Units[1].Count != fb.ShipCount() {
+		t.Errorf("final count %d != fleet %d", last.Units[1].Count, fb.ShipCount())
+	}
+	kills, shots := 0, 0
+	for _, r := range b.Rounds[1:] {
+		for _, s := range r.Shots {
+			shots++
+			kills += s.Kills
+			if s.Damage <= 0 || s.From == s.To {
+				t.Errorf("bad shot %+v", s)
+			}
+		}
+	}
+	if shots == 0 || kills != 3-fb.ShipCount() {
+		t.Errorf("shots=%d kills=%d, want kills %d", shots, kills, 3-fb.ShipCount())
+	}
+	// Each player sees the battle, with enemy designs reduced to hull names.
+	v := g.ViewFor(g.Players[0])
+	if len(v.Battles) != 1 || v.Battles[0].Units[0].Name != "A" || v.Battles[0].Units[1].Name != "Corvette" {
+		t.Errorf("view filtering wrong: %+v", v.Battles)
+	}
+	if g.Battles[0].Units[1].Name != "B" {
+		t.Error("view filtering must not modify the stored record")
+	}
+	// Battles are cleared on the next turn.
+	g.GenerateTurn()
+	for _, b := range g.Battles {
+		if b.Turn != g.Turn-1 {
+			t.Error("stale battle kept")
+		}
 	}
 }

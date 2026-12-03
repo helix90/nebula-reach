@@ -131,6 +131,7 @@ type GameView struct {
 	Me           *SelfView       `json:"me,omitempty"`
 	Planets      []PlanetView    `json:"planets,omitempty"`
 	Fleets       []FleetView     `json:"fleets,omitempty"`
+	Battles      []BattleRecord  `json:"battles,omitempty"`
 }
 
 func (g *Game) Summary() []PlayerSummary {
@@ -208,6 +209,28 @@ func (g *Game) ViewFor(p *Player) GameView {
 			me.Totals.Minerals = me.Totals.Minerals.Add(pl.Surface)
 		}
 		v.Planets = append(v.Planets, pv)
+	}
+
+	// Battles this player took part in. Enemy designs show only their hull.
+	for _, b := range g.Battles {
+		took := false
+		for _, o := range b.Players {
+			if o == p.ID {
+				took = true
+			}
+		}
+		if !took {
+			continue
+		}
+		bv := *b
+		bv.Units = make([]BattleUnit, len(b.Units))
+		for i, u := range b.Units {
+			if u.Owner != p.ID && !u.Planet {
+				u.Name = u.Hull
+			}
+			bv.Units[i] = u
+		}
+		v.Battles = append(v.Battles, bv)
 	}
 
 	sc := g.scanners(p)

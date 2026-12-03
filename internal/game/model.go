@@ -34,6 +34,8 @@ type Game struct {
 	Winner       int       `json:"winner"`
 	CreatedAt    time.Time `json:"createdAt"`
 	TurnDeadline time.Time `json:"turnDeadline"`
+	// Battles fought during the most recent turn generation.
+	Battles []*BattleRecord `json:"battles,omitempty"`
 }
 
 type Race struct {

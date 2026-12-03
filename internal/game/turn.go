@@ -34,6 +34,7 @@ func (g *Game) GenerateTurn() {
 	for _, p := range g.Players {
 		p.Messages = nil
 	}
+	g.Battles = nil
 	for _, p := range g.Players {
 		if p.IsAI && !p.Eliminated {
 			g.runAI(p, rng)

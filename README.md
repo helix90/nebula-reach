@@ -63,6 +63,14 @@ JavaScript client, and it runs on Fly.io.
   reach, while chasers lead their targets. Unarmed ships flee and can escape. Armed
   ships over an undefended enemy world bombard it, and colonists unloaded onto an
   enemy world fight for control.
+- **Battle replays.** Every battle you take part in can be replayed from the
+  **⚔ battles** button in the top bar or the **▶ Replay** button on its report.
+  The replay animates movement and fire round by round:
+  - Weapon fire is drawn by type, with damage and kill numbers.
+  - Weapon ranges and shield levels are shown on each unit, beside a roster of forces.
+  - Controls: play/pause, step, scrub, and speed. Keys: space, ← / →, Esc.
+
+  Enemy designs appear only by their hull type.
 - **AI opponents** that explore, colonize, research, design ships and attack. Each
   follows a weapons doctrine (brawler, sniper or missiles).
 - **Victory:** be the last empire standing.
