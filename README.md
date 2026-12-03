@@ -82,6 +82,8 @@ JavaScript client, and it runs on Fly.io.
   - Mining wears down a body's concentration, and asteroids wear out four times as
     fast as planets.
   - The AI builds miners and works the richest sites within its reach.
+  - Games started before asteroid fields existed get them automatically the next
+    time the server loads them. Players also get the Miner design and a notice.
 - **Ramscoops.** A separate engine line at Propulsion 1, 4, 7, 11 and 16 burns no
   fuel at all, but each is one warp slower than the fueled drive of its tier. Ramscoop
   escorts add nothing to their fleet's fuel bill.

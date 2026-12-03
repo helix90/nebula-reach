@@ -343,3 +343,39 @@ func (g *Game) placeAsteroids(rng *rand.Rand, n int, sep float64, used map[strin
 		n--
 	}
 }
+
+// addMissingAsteroids gives games started before asteroid fields existed their
+// share of them, along with the starting Miner design.
+func (g *Game) addMissingAsteroids() bool {
+	if g.Status != StatusActive || len(g.Planets) == 0 {
+		return false
+	}
+	for _, pl := range g.Planets {
+		if pl.Asteroid {
+			return false
+		}
+	}
+	used := map[string]bool{}
+	for _, pl := range g.Planets {
+		used[pl.Name] = true
+	}
+	n := len(g.Planets)
+	sep := 0.6 * 0.55 * math.Sqrt(g.Width*g.Height/float64(n))
+	// Deterministic, so the result is the same however often the save loads.
+	rng := rand.New(rand.NewSource(g.Settings.Seed ^ 0x5a17e401d))
+	before := len(g.Planets)
+	g.placeAsteroids(rng, n/5, sep, used)
+	added := len(g.Planets) - before
+	if added == 0 {
+		return false
+	}
+	for _, p := range g.Players {
+		if p.designByName("Miner") == nil && !p.IsAI {
+			p.addDesign("Miner", "miningbarge", "ion", "mininglaser", "mininglaser", "cargopod")
+		}
+		if !p.Eliminated {
+			p.Message(fmt.Sprintf("Astronomers have charted %d asteroid fields. Mining ships can harvest them for minerals: see the new Miner design.", added))
+		}
+	}
+	return true
+}

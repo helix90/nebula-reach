@@ -358,7 +358,10 @@ func (p *Player) CanResearch(c *Component) bool {
 }
 
 // Migrate upgrades saved state from older versions of the game.
-func (g *Game) Migrate() {
+// Migrate upgrades games saved by older versions. It reports whether the game
+// changed and should be saved.
+func (g *Game) Migrate() bool {
+	changed := false
 	for _, p := range g.Players {
 		if p.Unlocked == nil {
 			// Saves from before the tech tree keep everything they could build.
@@ -373,6 +376,10 @@ func (g *Game) Migrate() {
 			p.ProjectProgress = map[string]int{}
 		}
 	}
+	if g.addMissingAsteroids() {
+		changed = true
+	}
+	return changed
 }
 
 // PlanetAt returns the planet at the fleet's exact location, if any.

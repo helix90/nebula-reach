@@ -48,8 +48,15 @@ func NewStore(dir string) (*Store, error) {
 			log.Printf("skip %s: %v", f, err)
 			continue
 		}
-		g.Migrate()
-		s.games[g.ID] = &entry{g: &g}
+		e := &entry{g: &g}
+		if g.Migrate() {
+			if err := s.Save(e); err != nil {
+				log.Printf("save migrated %s: %v", f, err)
+			} else {
+				log.Printf("migrated %s", g.ID)
+			}
+		}
+		s.games[g.ID] = e
 	}
 	log.Printf("loaded %d games from %s", len(s.games), dir)
 	return s, nil

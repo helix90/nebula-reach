@@ -647,3 +647,61 @@ func TestMiningShips(t *testing.T) {
 		t.Error("should not mine our own planet")
 	}
 }
+
+func TestMigrateAddsAsteroids(t *testing.T) {
+	old := func() *Game {
+		g := newTestGame(t, 1, 1, "small")
+		// Make it look like a save from before asteroid fields.
+		var keep []*Planet
+		for _, pl := range g.Planets {
+			if !pl.Asteroid {
+				keep = append(keep, pl)
+			}
+		}
+		g.Planets = keep
+		for _, p := range g.Players {
+			var ds []*Design
+			for _, d := range p.Designs {
+				if d.Name != "Miner" {
+					ds = append(ds, d)
+				}
+			}
+			p.Designs = ds
+		}
+		b, _ := json.Marshal(g)
+		var out Game
+		if err := json.Unmarshal(b, &out); err != nil {
+			t.Fatal(err)
+		}
+		return &out
+	}
+	a, b := old(), old()
+	planets := len(a.Planets)
+	if !a.Migrate() || !b.Migrate() {
+		t.Fatal("migration should add asteroids")
+	}
+	var rocks []*Planet
+	for i, pl := range a.Planets {
+		if pl.ID != i {
+			t.Fatalf("planet %d has ID %d", i, pl.ID)
+		}
+		if pl.Asteroid {
+			rocks = append(rocks, pl)
+			if o := b.Planets[i]; o.Name != pl.Name || o.X != pl.X || o.Y != pl.Y || o.Conc != pl.Conc {
+				t.Error("migration should be deterministic")
+			}
+		}
+	}
+	if len(rocks) < 3 || len(a.Planets) != planets+len(rocks) {
+		t.Fatalf("added %d asteroids", len(rocks))
+	}
+	human := a.Players[0]
+	if human.designByName("Miner") == nil || len(human.Messages) == 0 {
+		t.Error("players should get the Miner design and a notice")
+	}
+	if a.Migrate() {
+		t.Error("second migration should change nothing")
+	}
+	// The game keeps running with them.
+	a.GenerateTurn()
+}
