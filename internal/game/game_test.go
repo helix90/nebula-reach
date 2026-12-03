@@ -2,6 +2,7 @@ package game
 
 import (
 	"encoding/json"
+	"math/rand"
 	"testing"
 )
 
@@ -231,5 +232,132 @@ func TestLegacyRaceGetsUniqueTech(t *testing.T) {
 	}
 	if tol := p.EffectiveTolerance(); tol != [NumEnv]int{22, 22, 22} {
 		t.Errorf("legacy tolerance fallback: %v", tol)
+	}
+}
+
+func TestTechTreeBranches(t *testing.T) {
+	g := newTestGame(t, 1, 0, "tiny")
+	p := g.Players[0]
+	heavy, beam := ComponentByID("heavylaser"), ComponentByID("beamlaser")
+	if p.CanUse(heavy) || p.CanResearch(heavy) {
+		t.Fatal("heavy laser should need Weapons 2 and research")
+	}
+	p.Tech[FieldWeapons] = 2
+	if p.CanUse(heavy) {
+		t.Fatal("branch components must be researched, not granted by level")
+	}
+	if !p.CanResearch(heavy) || !p.CanResearch(beam) {
+		t.Fatal("both laser branches should be researchable from the pulse laser")
+	}
+	if p.CanResearch(ComponentByID("plasma")) {
+		t.Fatal("plasma needs the heavy laser first")
+	}
+	if err := g.SetResearch(p, FieldWeapons, 100, "heavylaser"); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.SetResearch(p, FieldWeapons, 100, "plasma"); err == nil {
+		t.Fatal("should not be able to pick plasma yet")
+	}
+	g.research(p, heavy.UnlockCost+5)
+	if !p.CanUse(heavy) || p.Project != "" {
+		t.Fatal("heavy laser should be unlocked and the project cleared")
+	}
+	if p.Progress[FieldWeapons] != 5 {
+		t.Fatalf("overflow should go to the field, got %d", p.Progress[FieldWeapons])
+	}
+	if p.CanUse(beam) {
+		t.Fatal("the other branch stays locked")
+	}
+	// Roots unlock on level alone.
+	p.Tech[FieldWeapons] = 3
+	if !p.CanUse(ComponentByID("rail")) {
+		t.Fatal("rail driver is a root and should unlock at Weapons 3")
+	}
+	// Multi-parent node: hellfire from either missile branch.
+	p.Tech[FieldWeapons] = 12
+	if p.CanResearch(ComponentByID("hellfire")) {
+		t.Fatal("hellfire needs swarm or siege")
+	}
+	p.Unlocked["siege"] = true
+	if !p.CanResearch(ComponentByID("hellfire")) {
+		t.Fatal("hellfire should be researchable via siege")
+	}
+}
+
+func TestMigrateKeepsOldTech(t *testing.T) {
+	p := &Player{}
+	p.Tech[FieldWeapons] = 8
+	g := &Game{Players: []*Player{p}}
+	g.Migrate()
+	if !p.CanUse(ComponentByID("plasma")) || !p.CanUse(ComponentByID("lance")) {
+		t.Fatal("old saves should keep access to components at their level")
+	}
+	if p.CanUse(ComponentByID("graviton")) {
+		t.Fatal("migration should not grant higher-level parts")
+	}
+}
+
+// duel sets up two fleets at the same point in space and fights one round of combat.
+func duel(t *testing.T, a, b Design, na, nb int) (*Game, *Fleet, *Fleet) {
+	t.Helper()
+	g := newTestGame(t, 2, 0, "tiny")
+	pa, pb := g.Players[0], g.Players[1]
+	for _, p := range g.Players {
+		for i := range p.Tech {
+			p.Tech[i] = 15
+		}
+		for _, c := range Components {
+			p.Unlocked[c.ID] = true
+		}
+	}
+	da := pa.addDesign("A", a.Hull, a.Slots...)
+	db := pb.addDesign("B", b.Hull, b.Slots...)
+	fa := g.newFleet(pa.ID, "A", 5, 5)
+	fa.Stacks = []Stack{{da.ID, na}}
+	fb := g.newFleet(pb.ID, "B", 5, 5)
+	fb.Stacks = []Stack{{db.ID, nb}}
+	g.resolveCombat(rand.New(rand.NewSource(1)))
+	return g, fa, fb
+}
+
+func TestRangeBeatsBrawlersWhenFaster(t *testing.T) {
+	// Fast long-range snipers should kite slow short-range brawlers.
+	sniper := Design{Hull: "corvette", Slots: []string{"gimbal", "lance", "lance", "nanoweave"}}
+	brawler := Design{Hull: "corvette", Slots: []string{"ion", "plasma", "plasma", "nanoweave"}}
+	g, fa, fb := duel(t, sniper, brawler, 3, 3)
+	if fb.ShipCount() != 0 {
+		t.Errorf("brawlers should be destroyed, %d left", fb.ShipCount())
+	}
+	if fa.ShipCount() != 3 {
+		t.Errorf("kiting snipers should take no losses, %d left; %v", fa.ShipCount(), g.Players[0].Messages)
+	}
+	// The same brawlers with fast engines close the gap and win the knife fight.
+	fastBrawler := Design{Hull: "corvette", Slots: []string{"gimbal", "plasma", "plasma", "nanoweave"}}
+	slowSniper := Design{Hull: "corvette", Slots: []string{"ion", "lance", "lance", "nanoweave"}}
+	_, fa, fb = duel(t, fastBrawler, slowSniper, 3, 3)
+	if fa.ShipCount() == 0 || fb.ShipCount() != 0 {
+		t.Errorf("fast brawlers should win up close: %d vs %d", fa.ShipCount(), fb.ShipCount())
+	}
+}
+
+func TestMissilesBypassShields(t *testing.T) {
+	c := &combatant{armor: 100, count: 1, start: 1, shield: 100, shieldMax: 100}
+	c.hit(50, 0)
+	if c.shield != 50 || c.leadDmg != 0 {
+		t.Errorf("beam should be absorbed by shields: shield=%v armor dmg=%v", c.shield, c.leadDmg)
+	}
+	c = &combatant{armor: 100, count: 1, start: 1, shield: 100, shieldMax: 100}
+	c.hit(50, 0.5)
+	if c.shield != 75 || c.leadDmg != 25 {
+		t.Errorf("missile should split damage: shield=%v armor dmg=%v", c.shield, c.leadDmg)
+	}
+}
+
+func TestUnarmedShipsCanEscape(t *testing.T) {
+	runner := Design{Hull: "skiff", Slots: []string{"gimbal", "optic"}}
+	hunter := Design{Hull: "corvette", Slots: []string{"ion", "heavylaser", "heavylaser", "steel"}}
+	_, fa, _ := duel(t, runner, hunter, 1, 2)
+	if fa.ShipCount() != 1 {
+		t.Error("a fast unarmed scout should escape slow short-range hunters")
 	}
 }

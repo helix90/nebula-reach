@@ -52,11 +52,14 @@ func (s *Server) routes() {
 		return c.g.SetSubmitted(c.p, b.Submitted)
 	}))
 	m.HandleFunc("PUT /api/games/{id}/research", s.player(false, func(c *ctx) error {
-		var b struct{ Field, Pct int }
+		var b struct {
+			Field, Pct int
+			Project    string
+		}
 		if err := c.decode(&b); err != nil {
 			return err
 		}
-		return c.g.SetResearch(c.p, b.Field, b.Pct)
+		return c.g.SetResearch(c.p, b.Field, b.Pct, b.Project)
 	}))
 	m.HandleFunc("PUT /api/games/{id}/planets/{pid}/queue", s.player(false, func(c *ctx) error {
 		var b struct{ Items []game.QueueItem }

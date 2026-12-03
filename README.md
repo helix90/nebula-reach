@@ -28,18 +28,43 @@ JavaScript client, and it runs on Fly.io.
 - **Planets.** Colonists work factories (resources) and mines (three minerals:
   Ferrite, Silicor, Xenite). Each planet has a production queue: mines, factories,
   defenses, terraforming and ships. "Auto" items keep building up to the useful limit.
-- **Research.** Six fields (Energy, Weapons, Propulsion, Construction, Electronics,
-  Biotech) unlock 10 hulls and 27 components.
+- **Branching tech tree.** Six fields (Energy, Weapons, Propulsion, Construction,
+  Electronics, Biotech) raise levels that open new parts. Parts below a fork must be
+  developed as a research **project**, so you choose a path. For example:
+
+  ```
+  Pulse Laser ─┬─ Heavy Laser ── Plasma Cannon ── Nova Projector     (short range, hard hitting)
+               └─ Beam Laser ── Particle Lance ── Graviton Spear     (long range)
+  Seeker Missile ─┬─ Swarm Rack ───┬─ Hellfire Torpedo               (accurate / heavy)
+                  └─ Siege Torpedo ┘
+  Steel ─┬─ Ceramite ── Nanoweave ─┬─ Neutronic Shell                (light / heavy armor)
+         └─ Reactive ── Bastion ───┘
+  Deflector ─┬─ Barrier ── Phase ─┬─ Aegis Lattice                   (strong / regenerating shields)
+             └─ Reflex ── Flux ───┘
+  Ion ─┬─ Fusion ── Antimatter ─┬─ Tachyon ── Fold                   (warp speed / battle agility)
+       └─ Vector Thrusters ─────┴─ Gimbal Drive
+  ```
 - **Ship design.** Fill hull slots with engines, weapons, shields, armor, scanners,
-  fuel cells, cargo pods and colony modules.
+  targeting computers, fuel cells, cargo pods and colony modules. The designer shows
+  range, battle speed, shield regeneration and targeting.
 - **Fleets.** Waypoints with per-leg warp speed (distance per turn = warp²) and tasks
   (colonize, unload/invade). Fuel use rises sharply above an engine's efficient warp,
   and fleets refuel at your own planets. Fleets can split, merge and transfer cargo.
 - **Fog of war.** Planet details and enemy fleets are only visible inside scanner range.
-- **Combat.** Battles between ship stacks and planetary defenses are resolved
-  automatically. Armed ships over an undefended enemy world bombard its population,
-  and colonists unloaded onto an enemy world fight for control.
-- **AI opponents** that explore, colonize, research, design ships and attack.
+- **Tactical combat.** Battles are fought on a 2D battlefield over up to 16 rounds.
+  Sides start about 10 units apart and close at their battle speed, which comes from
+  their engines and is reduced by mass. Every weapon has a range:
+  - **Beams** lose up to 30% damage at long range.
+  - **Missiles** can miss, but half their damage bypasses shields.
+  - **Kinetics** are steady.
+
+  Shields are a pool shared by the whole stack, and some shields regenerate each
+  round. Ships that outrange their enemy keep their distance and fire from beyond its
+  reach, while chasers lead their targets. Unarmed ships flee and can escape. Armed
+  ships over an undefended enemy world bombard it, and colonists unloaded onto an
+  enemy world fight for control.
+- **AI opponents** that explore, colonize, research, design ships and attack. Each
+  follows a weapons doctrine (brawler, sniper or missiles).
 - **Victory:** be the last empire standing.
 
 ## Running locally

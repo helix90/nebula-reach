@@ -8,21 +8,74 @@ import (
 	"strings"
 )
 
-// combatant is one ship stack or a planet's defenses in a battle.
-type combatant struct {
-	owner  int
-	fleet  *Fleet
-	stack  int // index into fleet.Stacks
-	planet *Planet
-	hpPer  int // hit points per ship (armor+shield) or per defense
-	count  int
-	damage int // accumulated damage on the lead unit
-	fire   int // damage dealt per round by the whole group (per unit * count)
-	per    int // per-unit fire
-	start  int
+// Tactical combat: every ship stack (and a planet's defenses) is a token on
+// a 2D battle field. Sides start about 10 units apart and close in at their
+// battle speed. Each round tokens move, then every weapon fires at the
+// nearest enemy within its range.
+
+const (
+	battleRounds   = 16
+	battleStart    = 10.0 // distance between opposing sides at the start
+	escapeDistance = 15.0 // unarmed ships this far from the centre escape
+	defenseHP      = 60
+)
+
+// battleTrace, when set (in tests), observes each round of every battle.
+var battleTrace func(round int, units []*combatant)
+
+type weaponGroup struct {
+	dmg      float64 // per weapon
+	rng      float64
+	class    string
+	accuracy float64 // 0..1
+	perShip  int
 }
 
-const defenseHP = 60
+type combatant struct {
+	owner     int
+	fleet     *Fleet
+	stack     int
+	planet    *Planet
+	name      string
+	x, y      float64
+	speed     float64
+	armor     float64 // per ship / per defense
+	leadDmg   float64 // armor damage on the lead unit
+	shield    float64 // stack-wide shield pool
+	shieldMax float64
+	regen     float64
+	weapons   []weaponGroup
+	maxRange  float64
+	count     int
+	start     int
+	fled      bool
+	fired     bool
+}
+
+func (c *combatant) alive() bool { return c.count > 0 && !c.fled }
+func (c *combatant) armed() bool { return len(c.weapons) > 0 }
+
+func (c *combatant) dist(o *combatant) float64 { return math.Hypot(o.x-c.x, o.y-c.y) }
+
+// hit applies damage; bypass is the fraction that ignores shields. It returns
+// any damage left over after the whole stack is destroyed.
+func (c *combatant) hit(dmg, bypass float64) float64 {
+	toShield := dmg * (1 - bypass)
+	absorbed := math.Min(c.shield, toShield)
+	c.shield -= absorbed
+	armorDmg := dmg - absorbed
+	total := c.leadDmg + armorDmg
+	kills := int(total / c.armor)
+	if kills >= c.count {
+		over := total - float64(c.count)*c.armor
+		c.count = 0
+		c.leadDmg = 0
+		return math.Max(0, over)
+	}
+	c.count -= kills
+	c.leadDmg = total - float64(kills)*c.armor
+	return 0
+}
 
 func locKey(x, y float64) string {
 	return fmt.Sprintf("%.1f,%.1f", math.Round(x*10)/10, math.Round(y*10)/10)
@@ -69,83 +122,290 @@ func (g *Game) resolveCombat(rng *rand.Rand) {
 	g.removeDeadFleets()
 }
 
+func (g *Game) newShipCombatant(f *Fleet, idx int) *combatant {
+	owner := g.Players[f.Owner]
+	s := f.Stacks[idx]
+	d := owner.Design(s.DesignID)
+	if d == nil || s.Count <= 0 {
+		return nil
+	}
+	ds := d.Stats()
+	shieldMult := 1 + 0.05*float64(owner.Tech[FieldEnergy])
+	wpnMult := 1 + 0.03*float64(owner.Tech[FieldWeapons])
+	accBonus := float64(ds.Targeting+owner.Tech[FieldElectronics]) / 100
+	c := &combatant{owner: f.Owner, fleet: f, stack: idx, name: d.Name, speed: ds.Speed,
+		armor: float64(max(1, ds.Armor)), count: s.Count, start: s.Count}
+	c.shieldMax = float64(ds.Shield) * shieldMult * float64(s.Count)
+	c.shield = c.shieldMax
+	c.regen = float64(ds.Regen) * shieldMult * float64(s.Count)
+	groups := map[string]*weaponGroup{}
+	for _, cid := range d.Slots {
+		comp := ComponentByID(cid)
+		if comp == nil || comp.Kind != KindWeapon {
+			continue
+		}
+		wg := groups[cid]
+		if wg == nil {
+			acc := 1.0
+			if comp.Class == ClassMissile {
+				acc = math.Min(0.98, float64(comp.Accuracy)/100+accBonus)
+			}
+			wg = &weaponGroup{dmg: float64(comp.Damage) * wpnMult, rng: comp.Range, class: comp.Class, accuracy: acc}
+			groups[cid] = wg
+			c.weapons = append(c.weapons, *wg)
+		}
+		for i := range c.weapons {
+			if c.weapons[i].dmg == wg.dmg && c.weapons[i].rng == wg.rng && c.weapons[i].class == wg.class {
+				c.weapons[i].perShip++
+				break
+			}
+		}
+		c.maxRange = math.Max(c.maxRange, comp.Range)
+	}
+	return c
+}
+
 func (g *Game) battle(rng *rand.Rand, x, y float64, fleets []*Fleet, pl *Planet) {
 	var units []*combatant
 	for _, f := range fleets {
-		owner := g.Players[f.Owner]
-		for i, s := range f.Stacks {
-			d := owner.Design(s.DesignID)
-			if d == nil || s.Count <= 0 {
-				continue
+		for i := range f.Stacks {
+			if c := g.newShipCombatant(f, i); c != nil {
+				units = append(units, c)
 			}
-			ds := d.Stats()
-			shieldMult := 1 + 0.05*float64(owner.Tech[FieldEnergy])
-			wpnMult := 1 + 0.03*float64(owner.Tech[FieldWeapons])
-			per := int(float64(ds.Damage) * wpnMult)
-			units = append(units, &combatant{owner: f.Owner, fleet: f, stack: i,
-				hpPer: ds.Armor + int(float64(ds.Shield)*shieldMult), count: s.Count, start: s.Count,
-				per: per})
 		}
 	}
 	if pl != nil && pl.Owner >= 0 && pl.Defenses > 0 {
 		owner := g.Players[pl.Owner]
-		per := int(4 * (1 + 0.1*float64(owner.Tech[FieldWeapons])))
-		hp := int(defenseHP * (1 + 0.1*float64(owner.Tech[FieldEnergy])))
-		units = append(units, &combatant{owner: pl.Owner, planet: pl, hpPer: hp, count: pl.Defenses, start: pl.Defenses, per: per})
+		w := float64(owner.Tech[FieldWeapons])
+		units = append(units, &combatant{owner: pl.Owner, planet: pl, name: "defenses",
+			armor: defenseHP * (1 + 0.1*float64(owner.Tech[FieldEnergy])), count: pl.Defenses, start: pl.Defenses,
+			weapons:  []weaponGroup{{dmg: 4 * (1 + 0.1*w), rng: 3 + w/5, class: ClassKinetic, accuracy: 1, perShip: 1}},
+			maxRange: 3 + w/5})
 	}
+
+	// Deploy sides. A defended planet sits at the centre with its owner's
+	// ships; everyone else arrives from evenly spaced directions.
+	var sides []int
+	seen := map[int]bool{}
+	centre := -1
+	if pl != nil && pl.Owner >= 0 && pl.Defenses > 0 {
+		centre = pl.Owner
+	}
+	for _, u := range units {
+		if !seen[u.owner] {
+			seen[u.owner] = true
+			if u.owner != centre {
+				sides = append(sides, u.owner)
+			}
+		}
+	}
+	sort.Ints(sides)
+	radius := battleStart / 2
+	if centre >= 0 {
+		radius = battleStart
+	}
+	offset := rng.Float64() * 2 * math.Pi
+	pos := map[int][2]float64{}
+	for i, o := range sides {
+		a := offset + 2*math.Pi*float64(i)/float64(len(sides))
+		if len(sides) == 1 && centre < 0 {
+			a = offset
+		}
+		pos[o] = [2]float64{radius * math.Cos(a), radius * math.Sin(a)}
+	}
+	for _, u := range units {
+		if u.owner != centre {
+			p := pos[u.owner]
+			u.x, u.y = p[0]+rng.Float64()*0.4-0.2, p[1]+rng.Float64()*0.4-0.2
+		}
+	}
+
+	rounds := 0
+	for round := 1; round <= battleRounds; round++ {
+		if !battleContinues(units) {
+			break
+		}
+		rounds = round
+		for _, u := range units {
+			if u.alive() {
+				u.shield = math.Min(u.shieldMax, u.shield+u.regen)
+			}
+		}
+		// Movement is decided from the positions at the start of the round.
+		type move struct {
+			u    *combatant
+			x, y float64
+		}
+		var moves []move
+		for _, u := range units {
+			if !u.alive() || u.planet != nil || u.speed <= 0 {
+				continue
+			}
+			nx, ny := u.tactic(units)
+			moves = append(moves, move{u, nx, ny})
+		}
+		for _, m := range moves {
+			m.u.x, m.u.y = m.x, m.y
+			if !m.u.armed() && math.Hypot(m.u.x, m.u.y) >= escapeDistance {
+				m.u.fled = true
+			}
+		}
+		// Fire. Everyone alive at the start of the round shoots.
+		shots := map[*combatant]int{}
+		for _, u := range units {
+			if u.alive() {
+				shots[u] = u.count
+			}
+		}
+		for _, i := range rng.Perm(len(units)) {
+			u := units[i]
+			n := shots[u]
+			if n == 0 {
+				continue
+			}
+			for _, w := range u.weapons {
+				dmg := w.dmg * float64(w.perShip*n)
+				bypass := 0.0
+				if w.class == ClassMissile {
+					dmg *= w.accuracy
+					bypass = 0.5
+				}
+				for dmg > 0.01 {
+					t := nearestEnemy(u, units, w.rng)
+					if t == nil {
+						break
+					}
+					u.fired = true
+					d := dmg
+					if w.class == ClassBeam {
+						// Beams lose up to 30% of their punch at maximum range.
+						d *= 1 - 0.3*math.Min(1, u.dist(t)/math.Max(w.rng, 0.1))
+					}
+					over := t.hit(d, bypass)
+					if over <= 0 {
+						break
+					}
+					dmg = over
+				}
+			}
+		}
+		if battleTrace != nil {
+			battleTrace(round, units)
+		}
+	}
+
+	g.reportBattle(x, y, pl, units, rounds)
+}
+
+// battleContinues reports whether some armed unit still has a living enemy.
+func battleContinues(units []*combatant) bool {
+	for _, a := range units {
+		if !a.alive() || !a.armed() {
+			continue
+		}
+		for _, b := range units {
+			if b.alive() && b.owner != a.owner {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func nearestEnemy(u *combatant, units []*combatant, within float64) *combatant {
+	var best *combatant
+	bd := math.MaxFloat64
+	for _, t := range units {
+		if !t.alive() || t.owner == u.owner {
+			continue
+		}
+		if d := u.dist(t); d <= within+1e-9 && d < bd {
+			best, bd = t, d
+		}
+	}
+	return best
+}
+
+// tactic returns where a unit wants to move this round.
+func (u *combatant) tactic(units []*combatant) (float64, float64) {
+	var target, threat *combatant
+	td, thd := math.MaxFloat64, math.MaxFloat64
+	for _, t := range units {
+		if !t.alive() || t.owner == u.owner {
+			continue
+		}
+		d := u.dist(t)
+		if d < td {
+			target, td = t, d
+		}
+		if t.armed() && d < thd {
+			threat, thd = t, d
+		}
+	}
+	step := func(toward *combatant, dist float64) (float64, float64) {
+		d := u.dist(toward)
+		if d < 1e-9 {
+			return u.x, u.y
+		}
+		f := dist / d
+		return u.x + (toward.x-u.x)*f, u.y + (toward.y-u.y)*f
+	}
+	if !u.armed() {
+		// Non-combatants run from the nearest armed enemy (or the centre).
+		if threat == nil {
+			return u.x, u.y
+		}
+		return step(threat, -u.speed)
+	}
+	if target == nil {
+		return u.x, u.y
+	}
+	want := u.maxRange * 0.95
+	// Kite: if we outrange the nearest threat and it can reach us, back off
+	// while keeping it inside our range.
+	if threat != nil && u.maxRange > threat.maxRange+0.25 && thd <= threat.maxRange+threat.speed+0.01 {
+		if back := math.Min(u.speed, want-thd); back > 0 {
+			return step(threat, -back)
+		}
+		return u.x, u.y
+	}
+	// Pursue. A target that outranges us (or is fleeing) will back away, so
+	// lead it by its speed.
+	lead := 0.0
+	if !target.armed() || target.maxRange > u.maxRange+0.25 {
+		lead = target.speed
+	}
+	if move := td - want + lead; move > 0 {
+		return step(target, math.Min(u.speed, move))
+	}
+	return u.x, u.y
+}
+
+func (g *Game) reportBattle(x, y float64, pl *Planet, units []*combatant, rounds int) {
+	lost := map[int][]string{}
+	killed := map[int]int{}
+	fled := map[int][]string{}
 	participants := map[int]bool{}
 	for _, u := range units {
 		participants[u.owner] = true
 	}
-
-	for round := 0; round < 8; round++ {
-		order := rng.Perm(len(units))
-		fired := false
-		for _, idx := range order {
-			a := units[idx]
-			if a.count <= 0 || a.per <= 0 {
-				continue
-			}
-			dmg := a.per * a.count
-			for dmg > 0 {
-				var targets []*combatant
-				for _, t := range units {
-					if t.count > 0 && t.owner != a.owner {
-						targets = append(targets, t)
-					}
-				}
-				if len(targets) == 0 {
-					break
-				}
-				fired = true
-				t := targets[rng.Intn(len(targets))]
-				dmg = t.takeDamage(dmg)
-			}
-		}
-		if !fired {
-			break
-		}
-	}
-
-	// Apply results and report.
-	lost := map[int][]string{}
-	killed := map[int]int{}
 	for _, u := range units {
 		dead := u.start - u.count
+		if u.planet != nil {
+			u.planet.Defenses = u.count
+		} else {
+			u.fleet.Stacks[u.stack].Count = u.count
+		}
+		if u.fled {
+			fled[u.owner] = append(fled[u.owner], fmt.Sprintf("%d × %s", u.count, u.name))
+		}
 		if dead <= 0 {
 			continue
 		}
-		owner := g.Players[u.owner]
 		if u.planet != nil {
-			u.planet.Defenses = u.count
 			lost[u.owner] = append(lost[u.owner], fmt.Sprintf("%d defenses on %s", dead, u.planet.Name))
 		} else {
-			u.fleet.Stacks[u.stack].Count = u.count
-			name := "ship"
-			if d := owner.Design(u.fleet.Stacks[u.stack].DesignID); d != nil {
-				name = d.Name
-			}
-			lost[u.owner] = append(lost[u.owner], fmt.Sprintf("%d × %s", dead, name))
+			lost[u.owner] = append(lost[u.owner], fmt.Sprintf("%d × %s", dead, u.name))
 		}
 		for o := range participants {
 			if o != u.owner {
@@ -167,32 +427,30 @@ func (g *Game) battle(rng *rand.Rand, x, y float64, fleets []*Fleet, pl *Planet)
 		names = append(names, g.Players[o].Name)
 	}
 	for _, o := range ids {
-		msg := fmt.Sprintf("Battle at %s between %s.", where, strings.Join(names, ", "))
+		msg := fmt.Sprintf("Battle at %s between %s (%d rounds).", where, strings.Join(names, ", "), rounds)
 		if l := lost[o]; len(l) > 0 {
 			msg += " We lost " + strings.Join(l, ", ") + "."
 		} else {
 			msg += " We suffered no losses."
 		}
 		msg += fmt.Sprintf(" Enemy units destroyed: %d.", killed[o])
+		if f := fled[o]; len(f) > 0 {
+			msg += " Escaped: " + strings.Join(f, ", ") + "."
+		}
+		fired := false
+		for _, u := range units {
+			if u.owner == o && u.fired {
+				fired = true
+			}
+		}
+		if !fired && killed[o] == 0 {
+			for _, u := range units {
+				if u.owner == o && u.armed() {
+					msg += " Our weapons never got within range."
+					break
+				}
+			}
+		}
 		g.Players[o].Message(msg)
 	}
-}
-
-// takeDamage applies damage and returns any overkill.
-func (c *combatant) takeDamage(dmg int) int {
-	if c.hpPer <= 0 {
-		c.count = 0
-		return dmg
-	}
-	total := c.damage + dmg
-	kills := total / c.hpPer
-	if kills >= c.count {
-		over := total - c.count*c.hpPer
-		c.count = 0
-		c.damage = 0
-		return over
-	}
-	c.count -= kills
-	c.damage = total % c.hpPer
-	return 0
 }

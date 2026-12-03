@@ -27,6 +27,51 @@ func (g *Game) aiResearch(p *Player) {
 	}
 	p.Researching = best
 	p.ResearchPct = 30
+	g.aiProject(p)
+}
+
+// Each AI follows a weapons doctrine so empires develop different fleets.
+var aiDoctrines = [][]string{
+	{"heavylaser", "plasma", "nova", "reactive", "bastion", "vector", "gimbal"}, // brawler
+	{"beamlaser", "lance", "graviton", "ceramite", "nanoweave", "fusion"},       // sniper
+	{"seeker", "siege", "swarm", "hellfire", "reflex", "flux", "battlecomp"},    // missileer
+}
+
+var aiKindPriority = map[string]float64{KindWeapon: 3, KindArmor: 2.5, KindShield: 2, KindEngine: 1.8,
+	KindComputer: 1.2, KindScanner: 0.8, KindCargo: 0.3, KindColony: 0.3, KindFuel: 0.1}
+
+// aiProject picks a branch technology to develop when nothing is underway.
+func (g *Game) aiProject(p *Player) {
+	if c := ComponentByID(p.Project); c != nil && p.CanResearch(c) {
+		return
+	}
+	p.Project = ""
+	doctrine := map[string]bool{}
+	for _, id := range aiDoctrines[p.ID%len(aiDoctrines)] {
+		doctrine[id] = true
+	}
+	bestV := 0.0
+	for i := range Components {
+		c := &Components[i]
+		if !p.CanResearch(c) {
+			continue
+		}
+		v := aiKindPriority[c.Kind] + float64(c.Req.Level)*0.1
+		if doctrine[c.ID] {
+			v += 3
+		}
+		if v > bestV {
+			bestV, p.Project = v, c.ID
+		}
+	}
+}
+
+func weaponScore(c *Component) float64 {
+	acc := 1.0
+	if c.Class == ClassMissile {
+		acc = float64(c.Accuracy) / 100
+	}
+	return float64(c.Damage) * acc * (1 + 0.15*c.Range)
 }
 
 func (g *Game) bestComponent(p *Player, kind string, better func(a, b *Component) bool) string {
@@ -44,10 +89,25 @@ func (g *Game) bestComponent(p *Player, kind string, better func(a, b *Component
 }
 
 func (g *Game) aiDesigns(p *Player) {
-	engine := g.bestComponent(p, KindEngine, func(a, b *Component) bool { return a.IdealWarp > b.IdealWarp })
-	weapon := g.bestComponent(p, KindWeapon, func(a, b *Component) bool { return a.Damage > b.Damage })
+	engine := g.bestComponent(p, KindEngine, func(a, b *Component) bool {
+		return float64(a.IdealWarp)+a.BattleSpeed > float64(b.IdealWarp)+b.BattleSpeed
+	})
+	doctrine := map[string]bool{}
+	for _, id := range aiDoctrines[p.ID%len(aiDoctrines)] {
+		doctrine[id] = true
+	}
+	score := func(c *Component) float64 {
+		v := weaponScore(c)
+		if doctrine[c.ID] {
+			v *= 1.6
+		}
+		return v
+	}
+	weapon := g.bestComponent(p, KindWeapon, func(a, b *Component) bool { return score(a) > score(b) })
 	armor := g.bestComponent(p, KindArmor, func(a, b *Component) bool { return a.Armor > b.Armor })
-	shield := g.bestComponent(p, KindShield, func(a, b *Component) bool { return a.Shield > b.Shield })
+	shield := g.bestComponent(p, KindShield, func(a, b *Component) bool {
+		return float64(a.Shield)*(1+float64(a.Regen)/50) > float64(b.Shield)*(1+float64(b.Regen)/50)
+	})
 	// Best warship hull available.
 	var hull *Hull
 	for i := range Hulls {

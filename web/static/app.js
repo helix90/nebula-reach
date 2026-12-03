@@ -640,7 +640,7 @@ class GameUI {
       <tr><td>Speed</td><td>warp ${st.idealWarp} efficient, ${st.maxWarp} max</td></tr>
       <tr><td>Fuel</td><td>${fmt(f.fuel)} / ${fmt(st.fuelCap)} mg<div class="bar"><div style="width:${100 * f.fuel / Math.max(1, st.fuelCap)}%"></div></div></td></tr>
       <tr><td>Cargo</td><td>${f.cargo.colonists} kT colonists (${fmt(f.cargo.colonists * 100)}), ${f.cargo.minerals.map((m, i) => `${m} ${catalog.minerals[i]}`).join(', ')} — ${f.cargo.colonists + f.cargo.minerals.reduce((a, b) => a + b, 0)}/${st.cargoCap} kT</td></tr>
-      <tr><td>Combat</td><td>${st.damage} damage · ${fmt(st.armor)} armor · ${st.shield} shields</td></tr>
+      <tr><td>Combat</td><td>${st.damage} damage${st.range ? `, range ${st.range}` : ''} · ${fmt(st.armor)} armor · ${st.shield} shields · battle speed ${st.speed}</td></tr>
       <tr><td>Scanner</td><td>${st.scan} ly${st.canColonize ? ' · can colonize' : ''}</td></tr></table>`;
 
     // Waypoints.
@@ -751,35 +751,72 @@ class GameUI {
 
   panelResearch(el) {
     const me = this.me;
+    const proj = me.project ? compById(me.project) : null;
     let h = `<h3>Research</h3>
       <div class="row"><label>Spend <input id="r-pct" type="range" min="0" max="100" step="5" value="${me.researchPct}"> <b id="r-pct-v">${me.researchPct}%</b> of resources on research</label></div>
-      <p class="muted" style="font-size:12px">About ${fmt(me.totals.research)} points per turn${me.race.sciMult !== 1 ? ` (×${me.race.sciMult} species bonus)` : ''}, plus unspent production.</p>
-      <table class="grid"><tr><th></th><th>Field</th><th>Level</th><th>Progress</th></tr>`;
+      <p class="muted" style="font-size:12px">About ${fmt(me.totals.research)} points per turn${me.race.sciMult !== 1 ? ` (×${me.race.sciMult} race bonus)` : ''}, plus unspent production.
+      ${proj ? 'Points go to the current project first, then to the selected field.' : 'Points go to the selected field.'}</p>`;
+    if (proj) {
+      h += `<div class="project"><b>Project: ${esc(proj.name)}</b> <span class="muted">${fmt(me.projectDone)}/${fmt(proj.unlockCost)}</span>
+        <div class="bar"><div style="width:${100 * me.projectDone / proj.unlockCost}%"></div></div>
+        <button class="small" id="r-cancel">Stop project</button></div>`;
+    }
+    h += `<h4>Fields</h4><table class="grid"><tr><th></th><th>Field</th><th>Level</th><th>Progress</th></tr>`;
     catalog.fields.forEach((name, i) => {
-      const unlocks = [...catalog.components.filter((c) => c.req.field === i && c.req.level === me.tech[i] + 1 && (!c.race || c.race === me.raceId)).map((c) => c.name),
+      const unlocks = [...catalog.components.filter((c) => c.req.field === i && c.req.level === me.tech[i] + 1 && (!c.race || c.race === me.raceId))
+        .map((c) => c.parents ? c.name + ' (option)' : c.name),
         ...catalog.hulls.filter((x) => x.req.field === i && x.req.level === me.tech[i] + 1).map((x) => x.name + ' hull')];
       h += `<tr><td><input type="radio" name="field" value="${i}" ${me.researching === i ? 'checked' : ''}></td><td>${name}
         ${unlocks.length ? `<div class="muted" style="font-size:11px">Next: ${esc(unlocks.join(', '))}</div>` : ''}</td><td>${me.tech[i]}</td>
         <td style="width:35%"><div class="bar"><div style="width:${100 * me.progress[i] / me.nextCost[i]}%"></div></div><span class="muted" style="font-size:11px">${fmt(me.progress[i])}/${fmt(me.nextCost[i])}</span></td></tr>`;
     });
-    h += `</table><p class="muted" style="font-size:12px">Energy boosts resources and shields · Weapons boosts damage · Propulsion unlocks engines · Construction unlocks hulls & armor · Electronics extends scanners · Biotech widens habitable worlds.</p>`;
+    h += `</table><p class="muted" style="font-size:12px">Field levels open up new parts. Parts below a fork (┬) must then be developed as a research project, so choose your path.</p>`;
+    h += `<h4>Technology tree</h4>${this.techTree()}`;
     el.innerHTML = h;
-    const save = () => this.act('PUT', '/research', { field: +$('input[name=field]:checked', el).value, pct: +$('#r-pct', el).value });
+    const save = (project) => this.act('PUT', '/research', { field: +$('input[name=field]:checked', el).value, pct: +$('#r-pct', el).value, project: project === undefined ? me.project : project });
     $('#r-pct', el).oninput = (e) => ($('#r-pct-v', el).textContent = e.target.value + '%');
-    $('#r-pct', el).onchange = save;
-    $$('input[name=field]', el).forEach((r) => (r.onchange = save));
+    $('#r-pct', el).onchange = () => save();
+    $$('input[name=field]', el).forEach((r) => (r.onchange = () => save()));
+    $$('[data-research]', el).forEach((b) => (b.onclick = () => save(b.dataset.research)));
+    if ($('#r-cancel', el)) $('#r-cancel', el).onclick = () => save('');
+  }
+
+  techTree() {
+    const me = this.me;
+    const avail = new Set(me.available), open = new Set(me.researchable);
+    const mine = catalog.components.filter((c) => !c.race || c.race === me.raceId);
+    const groups = [['Weapons', ['weapon']], ['Armor', ['armor']], ['Shields', ['shield']], ['Engines', ['engine']],
+      ['Electronics', ['scanner', 'computer']], ['Utility', ['cargo', 'fuel', 'colony']]];
+    const node = (c) => {
+      const kids = mine.filter((k) => k.parents && k.parents[0] === c.id);
+      let status;
+      if (avail.has(c.id)) status = '<span class="good">✓</span>';
+      else if (me.project === c.id) status = `<span class="warn">◎ ${Math.round(100 * me.projectDone / c.unlockCost)}%</span>`;
+      else if (open.has(c.id)) status = `<button class="small primary" data-research="${c.id}">Research · ${fmt(c.unlockCost)}</button>`;
+      else if (me.tech[c.req.field] < c.req.level) status = `<span class="muted">🔒 ${catalog.fields[c.req.field]} ${c.req.level}</span>`;
+      else status = `<span class="muted">🔒 needs ${c.parents.map((p) => esc(compById(p).name)).join(' or ')}</span>`;
+      const also = c.parents && c.parents.length > 1 ? `<span class="muted"> (also via ${c.parents.slice(1).map((p) => esc(compById(p).name)).join(', ')})</span>` : '';
+      const fork = kids.length > 1 ? ' ┬' : '';
+      return `<li class="${avail.has(c.id) ? 'known' : ''}"><div class="tnode"><span class="grow">${c.race ? '★ ' : ''}${esc(c.name)}${fork} <span class="muted">${compSummary(c)}</span>${also}</span>${status}</div>
+        ${kids.length ? `<ul>${kids.map((k) => node(k)).join('')}</ul>` : ''}</li>`;
+    };
+    return groups.map(([title, kinds]) => {
+      const roots = mine.filter((c) => kinds.includes(c.kind) && !c.parents);
+      return `<div class="tree-group"><div class="tree-title">${title}</div><ul class="tree">${roots.map((r) => node(r)).join('')}</ul></div>`;
+    }).join('');
   }
 
   panelDesigns(el) {
     const me = this.me;
     const has = (req) => me.tech[req.field] >= req.level;
-    const usable = (c) => has(c.req) && (!c.race || c.race === me.raceId);
+    const availSet = new Set(me.available);
+    const usable = (c) => availSet.has(c.id);
     if (!this.designDraft) this.designDraft = { name: '', hull: 'corvette', slots: hullById('corvette').slots.map(() => '') };
     const d = this.designDraft;
     const hull = hullById(d.hull);
     let h = `<h3>Ship designs</h3><table class="grid"><tr><th>Name</th><th>Hull</th><th>Stats</th><th></th></tr>
       ${me.designs.map((x) => `<tr><td>${esc(x.name)}</td><td>${esc(hullById(x.hull).name)}</td>
-      <td class="muted" style="font-size:12px">W${x.stats.idealWarp}/${x.stats.maxWarp} · ${x.stats.damage} dmg · ${x.stats.armor}+${x.stats.shield} hp${x.stats.cargo ? ' · ' + x.stats.cargo + ' kT' : ''}${x.stats.canColonize ? ' · colony' : ''}<br>${costStr(x.stats.cost)}</td>
+      <td class="muted" style="font-size:12px">W${x.stats.idealWarp}/${x.stats.maxWarp} · ${x.stats.damage} dmg${x.stats.range ? ' @' + x.stats.range : ''} · spd ${x.stats.speed} · ${x.stats.armor}+${x.stats.shield} hp${x.stats.cargo ? ' · ' + x.stats.cargo + ' kT' : ''}${x.stats.canColonize ? ' · colony' : ''}<br>${costStr(x.stats.cost)}</td>
       <td><button class="small" data-copy="${x.id}" title="Copy into designer">Copy</button> <button class="small danger" data-del="${x.id}">✕</button></td></tr>`).join('')}</table>`;
     h += `<h4>Designer</h4><div class="form">
       <label>Name <input id="d-name" maxlength="40" value="${esc(d.name)}"></label>
@@ -817,7 +854,7 @@ class GameUI {
       const el = $('#d-stats');
       if (!el) return;
       el.innerHTML = `Warp ${s.idealWarp || '-'} efficient / ${s.maxWarp || '-'} max · Mass ${s.mass} kT · Fuel ${s.fuel}<br>
-        Damage ${s.damage} · Armor ${s.armor} · Shields ${s.shield} · Cargo ${s.cargo} kT · Scanner ${s.scan} ly${s.canColonize ? ' · Colonizer' : ''}<br>
+        Damage ${s.damage}${s.range ? ` (range ${s.minRange === s.range ? s.range : s.minRange + '–' + s.range})` : ''} · Battle speed ${s.speed} · Armor ${s.armor} · Shields ${s.shield}${s.regen ? ` (+${s.regen}/round)` : ''}${s.targeting ? ` · Targeting +${s.targeting}%` : ''} · Cargo ${s.cargo} kT · Scanner ${s.scan} ly${s.canColonize ? ' · Colonizer' : ''}<br>
         Cost: ${costStr(s.cost)}${r.error ? `<div class="error">${esc(r.error)}</div>` : ''}`;
     } catch { /* ignore */ }
   }
@@ -849,11 +886,12 @@ function slotAccepts(slot, kind) {
 
 function compSummary(c) {
   switch (c.kind) {
-    case 'engine': return `(W${c.idealWarp}/${c.maxWarp})`;
-    case 'weapon': return `(${c.damage} dmg)`;
-    case 'shield': return `(${c.shield} shield)`;
-    case 'armor': return `(${c.armor} armor)`;
-    case 'scanner': return `(${c.scan} ly)`;
+    case 'engine': return `(W${c.idealWarp}/${c.maxWarp}${c.battleSpeed ? `, +${c.battleSpeed} battle speed` : ''})`;
+    case 'weapon': return `(${c.class} ${c.damage} dmg, range ${c.range}${c.accuracy ? `, ${c.accuracy}% acc` : ''})`;
+    case 'shield': return `(${c.shield} shield${c.regen ? `, ${c.regen}% regen` : ''})`;
+    case 'armor': return `(${c.armor} armor, ${c.mass} kT)`;
+    case 'scanner': return `(${c.scan} ly${c.targeting ? `, +${c.targeting}% targeting` : ''})`;
+    case 'computer': return `(+${c.targeting}% missile accuracy)`;
     case 'fuel': return `(+${c.fuel} fuel)`;
     case 'cargo': return `(${c.cargo} kT)`;
     case 'colony': return `(colonize, ${c.cargo} kT)`;

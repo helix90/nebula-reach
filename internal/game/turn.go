@@ -316,6 +316,30 @@ func (g *Game) production() {
 
 func (g *Game) research(p *Player, points int) {
 	pts := int(float64(points) * p.Race.SciMult)
+	if p.ProjectProgress == nil {
+		p.ProjectProgress = map[string]int{}
+	}
+	if p.Unlocked == nil {
+		p.Unlocked = map[string]bool{}
+	}
+	// A chosen branch project gets points first; overflow goes to the field.
+	if c := ComponentByID(p.Project); c != nil {
+		if !p.CanResearch(c) {
+			p.Project = ""
+		} else {
+			need := c.UnlockCost - p.ProjectProgress[c.ID]
+			if pts < need {
+				p.ProjectProgress[c.ID] += pts
+				return
+			}
+			pts -= need
+			delete(p.ProjectProgress, c.ID)
+			p.Unlocked[c.ID] = true
+			p.Project = ""
+			p.Message(fmt.Sprintf("Breakthrough! Our engineers have developed the %s.", c.Name))
+			g.announceOptions(p, c)
+		}
+	}
 	field := p.Researching
 	for pts > 0 {
 		if field < 0 || field >= NumFields {
@@ -344,14 +368,32 @@ func (g *Game) research(p *Player, points int) {
 		p.Progress[field] = 0
 		p.Tech[field]++
 		p.Message(fmt.Sprintf("Our scientists have reached %s level %d.", FieldNames[field], p.Tech[field]))
-		for _, c := range Components {
-			if c.Req.Field == field && c.Req.Level == p.Tech[field] {
+		for i := range Components {
+			c := &Components[i]
+			if c.Req.Field != field || c.Req.Level != p.Tech[field] || !p.raceAllows(c) {
+				continue
+			}
+			if len(c.Parents) == 0 {
 				p.Message(fmt.Sprintf("New component available: %s.", c.Name))
+			} else if p.CanResearch(c) {
+				p.Message(fmt.Sprintf("New research option: %s (%d points).", c.Name, c.UnlockCost))
 			}
 		}
 		for _, h := range Hulls {
 			if h.Req.Field == field && h.Req.Level == p.Tech[field] {
 				p.Message(fmt.Sprintf("New hull available: %s.", h.Name))
+			}
+		}
+	}
+}
+
+// announceOptions tells the player which branches a new component opened up.
+func (g *Game) announceOptions(p *Player, parent *Component) {
+	for i := range Components {
+		c := &Components[i]
+		for _, par := range c.Parents {
+			if par == parent.ID && p.CanResearch(c) {
+				p.Message(fmt.Sprintf("New research option: %s (%d points).", c.Name, c.UnlockCost))
 			}
 		}
 	}

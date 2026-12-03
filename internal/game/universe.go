@@ -59,6 +59,7 @@ func (g *Game) AddPlayer(name, archetype, token string, ai bool) (*Player, error
 		Race: Race{Name: name, Archetype: a.ID, Ideal: a.Ideal, Tolerances: a.Tolerances, Tolerance: a.Tolerances[0], Growth: a.Growth,
 			ResMult: a.ResourceMult, MineMult: a.MiningMult, SciMult: a.ResearchMult},
 		ResearchPct: 25, Researching: FieldPropulsion, Intel: map[int]*PlanetIntel{},
+		Unlocked: map[string]bool{}, ProjectProgress: map[string]int{},
 	}
 	g.Players = append(g.Players, p)
 	return p, nil

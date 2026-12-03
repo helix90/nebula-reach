@@ -61,24 +61,28 @@ type PlanetIntel struct {
 }
 
 type Player struct {
-	ID          int                  `json:"id"`
-	Name        string               `json:"name"`
-	Token       string               `json:"token"`
-	Color       string               `json:"color"`
-	IsAI        bool                 `json:"isAI"`
-	IsHost      bool                 `json:"isHost"`
-	Race        Race                 `json:"race"`
-	Submitted   bool                 `json:"submitted"`
-	Eliminated  bool                 `json:"eliminated"`
-	Tech        [NumFields]int       `json:"tech"`
-	Progress    [NumFields]int       `json:"progress"`
-	Researching int                  `json:"researching"`
-	ResearchPct int                  `json:"researchPct"`
-	Designs     []*Design            `json:"designs"`
-	NextDesign  int                  `json:"nextDesign"`
-	Messages    []string             `json:"messages"`
-	Intel       map[int]*PlanetIntel `json:"intel"`
-	Score       int                  `json:"score"`
+	ID          int            `json:"id"`
+	Name        string         `json:"name"`
+	Token       string         `json:"token"`
+	Color       string         `json:"color"`
+	IsAI        bool           `json:"isAI"`
+	IsHost      bool           `json:"isHost"`
+	Race        Race           `json:"race"`
+	Submitted   bool           `json:"submitted"`
+	Eliminated  bool           `json:"eliminated"`
+	Tech        [NumFields]int `json:"tech"`
+	Progress    [NumFields]int `json:"progress"`
+	Researching int            `json:"researching"`
+	// Project is a branch component being researched; empty = none.
+	Project         string               `json:"project,omitempty"`
+	ProjectProgress map[string]int       `json:"projectProgress,omitempty"`
+	Unlocked        map[string]bool      `json:"unlocked,omitempty"`
+	ResearchPct     int                  `json:"researchPct"`
+	Designs         []*Design            `json:"designs"`
+	NextDesign      int                  `json:"nextDesign"`
+	Messages        []string             `json:"messages"`
+	Intel           map[int]*PlanetIntel `json:"intel"`
+	Score           int                  `json:"score"`
 }
 
 type QueueItem struct {
@@ -166,6 +170,12 @@ type DesignStats struct {
 	CanColonize bool      `json:"canColonize"`
 	Cost        BuildCost `json:"cost"`
 	Engines     int       `json:"engines"`
+	// Tactical combat values.
+	Range     float64 `json:"range"`     // longest weapon range
+	MinRange  float64 `json:"minRange"`  // shortest weapon range
+	Speed     float64 `json:"speed"`     // battle movement per round
+	Regen     int     `json:"regen"`     // shield points restored per round
+	Targeting int     `json:"targeting"` // accuracy bonus percent
 }
 
 func (d *Design) Stats() DesignStats {
@@ -180,6 +190,7 @@ func (d *Design) Stats() DesignStats {
 	s.Cargo = h.Cargo
 	s.Cost = BuildCost{h.Cost, h.Minerals}
 	minIdeal, minMax := 0, 0
+	bonus := 0.0
 	for _, cid := range d.Slots {
 		c := ComponentByID(cid)
 		if c == nil {
@@ -197,16 +208,27 @@ func (d *Design) Stats() DesignStats {
 			if minMax == 0 || c.MaxWarp < minMax {
 				minMax = c.MaxWarp
 			}
+			bonus += c.BattleSpeed
 		case KindWeapon:
 			s.Damage += c.Damage
+			if c.Range > s.Range {
+				s.Range = c.Range
+			}
+			if s.MinRange == 0 || c.Range < s.MinRange {
+				s.MinRange = c.Range
+			}
+		case KindComputer:
+			s.Targeting += c.Targeting
 		case KindShield:
 			s.Shield += c.Shield
+			s.Regen += c.Shield * c.Regen / 100
 		case KindArmor:
 			s.Armor += c.Armor
 		case KindScanner:
 			if c.Scan > s.Scan {
 				s.Scan = c.Scan
 			}
+			s.Targeting += c.Targeting
 		case KindFuel:
 			s.Fuel += c.Fuel
 		case KindCargo:
@@ -217,6 +239,13 @@ func (d *Design) Stats() DesignStats {
 		}
 	}
 	s.IdealWarp, s.MaxWarp = minIdeal, minMax
+	if s.Engines > 0 {
+		// Faster drives and dedicated thrusters move quicker in battle; heavy
+		// ships per engine are sluggish.
+		sp := 0.5 + float64(minIdeal)/4 + bonus/float64(s.Engines)
+		sp -= float64(s.Mass) / float64(s.Engines) / 250
+		s.Speed = math.Round(math.Max(0.75, math.Min(5, sp))*4) / 4
+	}
 	// Every hull has a tiny passive sensor.
 	if s.Scan == 0 {
 		s.Scan = 15
@@ -263,7 +292,46 @@ func (p *Player) HasTech(r Requirement) bool { return p.Tech[r.Field] >= r.Level
 // CanUse reports whether the player may build with a component: they need the
 // research, and race-unique parts are reserved for their race.
 func (p *Player) CanUse(c *Component) bool {
-	return p.HasTech(c.Req) && (c.Race == "" || c.Race == CanonicalRaceID(p.Race.Archetype))
+	if !p.HasTech(c.Req) || !p.raceAllows(c) {
+		return false
+	}
+	return len(c.Parents) == 0 || p.Unlocked[c.ID]
+}
+
+func (p *Player) raceAllows(c *Component) bool {
+	return c.Race == "" || c.Race == CanonicalRaceID(p.Race.Archetype)
+}
+
+// CanResearch reports whether a branch component may be chosen as a research
+// project: it is not yet known, the field level is met and a parent is known.
+func (p *Player) CanResearch(c *Component) bool {
+	if len(c.Parents) == 0 || p.Unlocked[c.ID] || !p.raceAllows(c) || !p.HasTech(c.Req) {
+		return false
+	}
+	for _, par := range c.Parents {
+		if pc := ComponentByID(par); pc != nil && p.CanUse(pc) {
+			return true
+		}
+	}
+	return false
+}
+
+// Migrate upgrades saved state from older versions of the game.
+func (g *Game) Migrate() {
+	for _, p := range g.Players {
+		if p.Unlocked == nil {
+			// Saves from before the tech tree keep everything they could build.
+			p.Unlocked = map[string]bool{}
+			for _, c := range Components {
+				if p.HasTech(c.Req) {
+					p.Unlocked[c.ID] = true
+				}
+			}
+		}
+		if p.ProjectProgress == nil {
+			p.ProjectProgress = map[string]int{}
+		}
+	}
 }
 
 // PlanetAt returns the planet at the fleet's exact location, if any.
@@ -387,17 +455,19 @@ func (g *Game) PlanetScanRange(pl *Planet) float64 {
 // ---- Fleet helpers ----
 
 type FleetStats struct {
-	Ships       int  `json:"ships"`
-	Mass        int  `json:"mass"`
-	MaxWarp     int  `json:"maxWarp"`
-	IdealWarp   int  `json:"idealWarp"`
-	FuelCap     int  `json:"fuelCap"`
-	CargoCap    int  `json:"cargoCap"`
-	Scan        int  `json:"scan"`
-	Damage      int  `json:"damage"`
-	Armor       int  `json:"armor"`
-	Shield      int  `json:"shield"`
-	CanColonize bool `json:"canColonize"`
+	Ships       int     `json:"ships"`
+	Mass        int     `json:"mass"`
+	MaxWarp     int     `json:"maxWarp"`
+	IdealWarp   int     `json:"idealWarp"`
+	FuelCap     int     `json:"fuelCap"`
+	CargoCap    int     `json:"cargoCap"`
+	Scan        int     `json:"scan"`
+	Damage      int     `json:"damage"`
+	Armor       int     `json:"armor"`
+	Shield      int     `json:"shield"`
+	CanColonize bool    `json:"canColonize"`
+	Range       float64 `json:"range"`
+	Speed       float64 `json:"speed"`
 }
 
 func (g *Game) FleetStats(f *Fleet) FleetStats {
@@ -424,6 +494,10 @@ func (g *Game) FleetStats(f *Fleet) FleetStats {
 		}
 		if ds.CanColonize {
 			fs.CanColonize = true
+		}
+		fs.Range = math.Max(fs.Range, ds.Range)
+		if fs.Speed == 0 || ds.Speed < fs.Speed {
+			fs.Speed = ds.Speed
 		}
 		if fs.MaxWarp == 0 || ds.MaxWarp < fs.MaxWarp {
 			fs.MaxWarp = ds.MaxWarp

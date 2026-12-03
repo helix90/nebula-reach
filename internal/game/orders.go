@@ -21,7 +21,7 @@ func (g *Game) checkActive(p *Player) error {
 	return nil
 }
 
-func (g *Game) SetResearch(p *Player, field, pct int) error {
+func (g *Game) SetResearch(p *Player, field, pct int, project string) error {
 	if err := g.checkActive(p); err != nil {
 		return err
 	}
@@ -31,7 +31,13 @@ func (g *Game) SetResearch(p *Player, field, pct int) error {
 	if pct < 0 || pct > 100 {
 		return errors.New("percent must be 0-100")
 	}
-	p.Researching, p.ResearchPct = field, pct
+	if project != "" {
+		c := ComponentByID(project)
+		if c == nil || !p.CanResearch(c) {
+			return errors.New("that technology cannot be researched yet")
+		}
+	}
+	p.Researching, p.ResearchPct, p.Project = field, pct, project
 	return nil
 }
 

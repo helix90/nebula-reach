@@ -72,21 +72,25 @@ type DesignView struct {
 }
 
 type SelfView struct {
-	ID          int            `json:"id"`
-	Name        string         `json:"name"`
-	Race        Race           `json:"race"`
-	RaceID      string         `json:"raceId"`
-	Tolerance   [NumEnv]int    `json:"tolerance"`
-	Tech        [NumFields]int `json:"tech"`
-	Progress    [NumFields]int `json:"progress"`
-	NextCost    [NumFields]int `json:"nextCost"`
-	Researching int            `json:"researching"`
-	ResearchPct int            `json:"researchPct"`
-	Designs     []DesignView   `json:"designs"`
-	Messages    []string       `json:"messages"`
-	Submitted   bool           `json:"submitted"`
-	Eliminated  bool           `json:"eliminated"`
-	Totals      EmpireTotals   `json:"totals"`
+	ID           int            `json:"id"`
+	Name         string         `json:"name"`
+	Race         Race           `json:"race"`
+	RaceID       string         `json:"raceId"`
+	Tolerance    [NumEnv]int    `json:"tolerance"`
+	Tech         [NumFields]int `json:"tech"`
+	Progress     [NumFields]int `json:"progress"`
+	NextCost     [NumFields]int `json:"nextCost"`
+	Researching  int            `json:"researching"`
+	ResearchPct  int            `json:"researchPct"`
+	Project      string         `json:"project"`
+	ProjectDone  int            `json:"projectDone"`
+	Available    []string       `json:"available"`
+	Researchable []string       `json:"researchable"`
+	Designs      []DesignView   `json:"designs"`
+	Messages     []string       `json:"messages"`
+	Submitted    bool           `json:"submitted"`
+	Eliminated   bool           `json:"eliminated"`
+	Totals       EmpireTotals   `json:"totals"`
 }
 
 type EmpireTotals struct {
@@ -155,6 +159,17 @@ func (g *Game) ViewFor(p *Player) GameView {
 		Messages: p.Messages, Submitted: p.Submitted, Eliminated: p.Eliminated}
 	for i := 0; i < NumFields; i++ {
 		me.NextCost[i] = ResearchCost(p.Tech[i])
+	}
+	me.Project = p.Project
+	me.ProjectDone = p.ProjectProgress[p.Project]
+	me.Available, me.Researchable = []string{}, []string{}
+	for i := range Components {
+		c := &Components[i]
+		if p.CanUse(c) {
+			me.Available = append(me.Available, c.ID)
+		} else if p.CanResearch(c) {
+			me.Researchable = append(me.Researchable, c.ID)
+		}
 	}
 	for _, d := range p.Designs {
 		me.Designs = append(me.Designs, DesignView{*d, d.Stats()})

@@ -46,6 +46,11 @@ var FieldNames = [NumFields]string{"Energy", "Weapons", "Propulsion", "Construct
 
 const MaxTechLevel = 20
 
+// UnlockCost is the research needed to develop a branch component.
+func UnlockCost(level int) int {
+	return 60 * (level + 1) * (level + 1)
+}
+
 // ResearchCost is the number of resources needed to go from level to level+1.
 func ResearchCost(level int) int {
 	return 40 * (level + 1) * (level + 1)
@@ -90,14 +95,23 @@ type Hull struct {
 
 // Component kinds.
 const (
-	KindEngine  = "engine"
-	KindWeapon  = "weapon"
-	KindShield  = "shield"
-	KindArmor   = "armor"
-	KindScanner = "scanner"
-	KindFuel    = "fuel"
-	KindCargo   = "cargo"
-	KindColony  = "colony"
+	KindEngine   = "engine"
+	KindWeapon   = "weapon"
+	KindShield   = "shield"
+	KindArmor    = "armor"
+	KindScanner  = "scanner"
+	KindFuel     = "fuel"
+	KindCargo    = "cargo"
+	KindColony   = "colony"
+	KindComputer = "computer"
+)
+
+// Weapon classes. Beams lose damage at long range; missiles can miss but
+// half their damage bypasses shields; kinetics are steady.
+const (
+	ClassBeam    = "beam"
+	ClassMissile = "missile"
+	ClassKinetic = "kinetic"
 )
 
 type Component struct {
@@ -109,15 +123,26 @@ type Component struct {
 	Minerals Minerals    `json:"minerals"`
 	Req      Requirement `json:"req"`
 	Race     string      `json:"race,omitempty"` // only this race may use it
+	// Parents are the components this one branches from. A component with
+	// parents must be researched as a project once any parent is known;
+	// components without parents unlock automatically at their level.
+	Parents    []string `json:"parents,omitempty"`
+	UnlockCost int      `json:"unlockCost,omitempty"`
 	// Kind specific values.
-	IdealWarp int `json:"idealWarp,omitempty"`
-	MaxWarp   int `json:"maxWarp,omitempty"`
-	Damage    int `json:"damage,omitempty"`
-	Shield    int `json:"shield,omitempty"`
-	Armor     int `json:"armor,omitempty"`
-	Scan      int `json:"scan,omitempty"`
-	Fuel      int `json:"fuel,omitempty"`
-	Cargo     int `json:"cargo,omitempty"`
+	IdealWarp   int     `json:"idealWarp,omitempty"`
+	MaxWarp     int     `json:"maxWarp,omitempty"`
+	BattleSpeed float64 `json:"battleSpeed,omitempty"` // engine bonus to tactical speed
+	Damage      int     `json:"damage,omitempty"`
+	Range       float64 `json:"range,omitempty"`
+	Class       string  `json:"class,omitempty"`
+	Accuracy    int     `json:"accuracy,omitempty"` // percent, missiles only
+	Shield      int     `json:"shield,omitempty"`
+	Regen       int     `json:"regen,omitempty"` // percent of shield restored per round
+	Armor       int     `json:"armor,omitempty"`
+	Scan        int     `json:"scan,omitempty"`
+	Targeting   int     `json:"targeting,omitempty"` // accuracy bonus percent
+	Fuel        int     `json:"fuel,omitempty"`
+	Cargo       int     `json:"cargo,omitempty"`
 }
 
 var Hulls = []Hull{
@@ -134,47 +159,81 @@ var Hulls = []Hull{
 }
 
 var Components = []Component{
-	// Engines
+	// ---- Engines (Propulsion) ----
+	// ion ─┬─ fusion ── antimatter ─┬─ tachyon ── fold
+	//      └─ vector ───────────────┴─ gimbal
 	{ID: "ion", Name: "Ion Thruster", Kind: KindEngine, Mass: 6, Cost: 5, Minerals: Minerals{3, 0, 1}, Req: Requirement{FieldPropulsion, 0}, IdealWarp: 5, MaxWarp: 7},
-	{ID: "fusion", Name: "Fusion Coil Drive", Kind: KindEngine, Mass: 8, Cost: 10, Minerals: Minerals{5, 0, 2}, Req: Requirement{FieldPropulsion, 3}, IdealWarp: 6, MaxWarp: 8},
-	{ID: "antimatter", Name: "Antimatter Drive", Kind: KindEngine, Mass: 10, Cost: 18, Minerals: Minerals{8, 0, 4}, Req: Requirement{FieldPropulsion, 6}, IdealWarp: 7, MaxWarp: 9},
-	{ID: "tachyon", Name: "Tachyon Sail", Kind: KindEngine, Mass: 10, Cost: 30, Minerals: Minerals{10, 2, 6}, Req: Requirement{FieldPropulsion, 10}, IdealWarp: 8, MaxWarp: 10},
-	{ID: "fold", Name: "Fold Drive", Kind: KindEngine, Mass: 12, Cost: 50, Minerals: Minerals{12, 6, 10}, Req: Requirement{FieldPropulsion, 15}, IdealWarp: 10, MaxWarp: 10},
-	// Weapons
-	{ID: "pulse", Name: "Pulse Laser", Kind: KindWeapon, Mass: 2, Cost: 5, Minerals: Minerals{0, 4, 0}, Req: Requirement{FieldWeapons, 0}, Damage: 10},
-	{ID: "rail", Name: "Rail Driver", Kind: KindWeapon, Mass: 4, Cost: 8, Minerals: Minerals{4, 4, 0}, Req: Requirement{FieldWeapons, 2}, Damage: 18},
-	{ID: "lance", Name: "Particle Lance", Kind: KindWeapon, Mass: 4, Cost: 12, Minerals: Minerals{0, 8, 2}, Req: Requirement{FieldWeapons, 5}, Damage: 30},
-	{ID: "plasma", Name: "Plasma Cannon", Kind: KindWeapon, Mass: 6, Cost: 20, Minerals: Minerals{0, 12, 4}, Req: Requirement{FieldWeapons, 8}, Damage: 50},
-	{ID: "graviton", Name: "Graviton Spear", Kind: KindWeapon, Mass: 8, Cost: 32, Minerals: Minerals{4, 16, 6}, Req: Requirement{FieldWeapons, 12}, Damage: 85},
-	{ID: "nova", Name: "Nova Projector", Kind: KindWeapon, Mass: 10, Cost: 50, Minerals: Minerals{6, 24, 10}, Req: Requirement{FieldWeapons, 16}, Damage: 140},
-	// Shields
+	{ID: "fusion", Name: "Fusion Coil Drive", Kind: KindEngine, Parents: []string{"ion"}, Mass: 8, Cost: 10, Minerals: Minerals{5, 0, 2}, Req: Requirement{FieldPropulsion, 3}, IdealWarp: 6, MaxWarp: 8},
+	{ID: "vector", Name: "Vector Thrusters", Kind: KindEngine, Parents: []string{"ion"}, Mass: 9, Cost: 10, Minerals: Minerals{6, 0, 2}, Req: Requirement{FieldPropulsion, 3}, IdealWarp: 5, MaxWarp: 7, BattleSpeed: 1.5},
+	{ID: "antimatter", Name: "Antimatter Drive", Kind: KindEngine, Parents: []string{"fusion"}, Mass: 10, Cost: 18, Minerals: Minerals{8, 0, 4}, Req: Requirement{FieldPropulsion, 6}, IdealWarp: 7, MaxWarp: 9},
+	{ID: "gimbal", Name: "Gimbal Drive", Kind: KindEngine, Parents: []string{"vector", "antimatter"}, Mass: 11, Cost: 22, Minerals: Minerals{9, 1, 4}, Req: Requirement{FieldPropulsion, 8}, IdealWarp: 7, MaxWarp: 9, BattleSpeed: 2.5},
+	{ID: "tachyon", Name: "Tachyon Sail", Kind: KindEngine, Parents: []string{"antimatter"}, Mass: 10, Cost: 30, Minerals: Minerals{10, 2, 6}, Req: Requirement{FieldPropulsion, 10}, IdealWarp: 8, MaxWarp: 10},
+	{ID: "fold", Name: "Fold Drive", Kind: KindEngine, Parents: []string{"tachyon"}, Mass: 12, Cost: 50, Minerals: Minerals{12, 6, 10}, Req: Requirement{FieldPropulsion, 15}, IdealWarp: 10, MaxWarp: 10, BattleSpeed: 1},
+
+	// ---- Weapons ----
+	// Beams:    pulse ─┬─ heavylaser ── plasma ── nova        (short range, hard hitting)
+	//                  └─ beamlaser ── lance ── graviton     (long range)
+	// Missiles: seeker ─┬─ swarm ───┬─ hellfire              (accurate / heavy)
+	//                   └─ siege ───┘
+	// Kinetic:  rail ── massdriver
+	{ID: "pulse", Name: "Pulse Laser", Kind: KindWeapon, Class: ClassBeam, Mass: 2, Cost: 5, Minerals: Minerals{0, 4, 0}, Req: Requirement{FieldWeapons, 0}, Damage: 10, Range: 2},
+	{ID: "heavylaser", Name: "Heavy Laser", Kind: KindWeapon, Class: ClassBeam, Parents: []string{"pulse"}, Mass: 4, Cost: 9, Minerals: Minerals{0, 7, 1}, Req: Requirement{FieldWeapons, 2}, Damage: 22, Range: 1},
+	{ID: "beamlaser", Name: "Beam Laser", Kind: KindWeapon, Class: ClassBeam, Parents: []string{"pulse"}, Mass: 3, Cost: 9, Minerals: Minerals{0, 6, 2}, Req: Requirement{FieldWeapons, 2}, Damage: 13, Range: 3},
+	{ID: "plasma", Name: "Plasma Cannon", Kind: KindWeapon, Class: ClassBeam, Parents: []string{"heavylaser"}, Mass: 6, Cost: 20, Minerals: Minerals{0, 12, 4}, Req: Requirement{FieldWeapons, 6}, Damage: 48, Range: 1},
+	{ID: "lance", Name: "Particle Lance", Kind: KindWeapon, Class: ClassBeam, Parents: []string{"beamlaser"}, Mass: 4, Cost: 14, Minerals: Minerals{0, 8, 3}, Req: Requirement{FieldWeapons, 5}, Damage: 24, Range: 4},
+	{ID: "graviton", Name: "Graviton Spear", Kind: KindWeapon, Class: ClassBeam, Parents: []string{"lance"}, Mass: 8, Cost: 32, Minerals: Minerals{4, 16, 6}, Req: Requirement{FieldWeapons, 11}, Damage: 55, Range: 5},
+	{ID: "nova", Name: "Nova Projector", Kind: KindWeapon, Class: ClassBeam, Parents: []string{"plasma"}, Mass: 10, Cost: 50, Minerals: Minerals{6, 24, 10}, Req: Requirement{FieldWeapons, 14}, Damage: 120, Range: 1.5},
+	{ID: "seeker", Name: "Seeker Missile", Kind: KindWeapon, Class: ClassMissile, Mass: 4, Cost: 8, Minerals: Minerals{3, 2, 3}, Req: Requirement{FieldWeapons, 1}, Damage: 20, Range: 5, Accuracy: 65},
+	{ID: "swarm", Name: "Swarm Rack", Kind: KindWeapon, Class: ClassMissile, Parents: []string{"seeker"}, Mass: 5, Cost: 14, Minerals: Minerals{4, 3, 4}, Req: Requirement{FieldWeapons, 5}, Damage: 18, Range: 4, Accuracy: 95},
+	{ID: "siege", Name: "Siege Torpedo", Kind: KindWeapon, Class: ClassMissile, Parents: []string{"seeker"}, Mass: 8, Cost: 18, Minerals: Minerals{6, 4, 6}, Req: Requirement{FieldWeapons, 5}, Damage: 50, Range: 6, Accuracy: 55},
+	{ID: "hellfire", Name: "Hellfire Torpedo", Kind: KindWeapon, Class: ClassMissile, Parents: []string{"swarm", "siege"}, Mass: 9, Cost: 36, Minerals: Minerals{8, 8, 10}, Req: Requirement{FieldWeapons, 12}, Damage: 95, Range: 6, Accuracy: 75},
+	{ID: "rail", Name: "Rail Driver", Kind: KindWeapon, Class: ClassKinetic, Mass: 5, Cost: 8, Minerals: Minerals{5, 3, 0}, Req: Requirement{FieldWeapons, 3}, Damage: 18, Range: 3},
+	{ID: "massdriver", Name: "Mass Driver", Kind: KindWeapon, Class: ClassKinetic, Parents: []string{"rail"}, Mass: 9, Cost: 20, Minerals: Minerals{12, 4, 0}, Req: Requirement{FieldWeapons, 8}, Damage: 45, Range: 3},
+
+	// ---- Shields (Energy) ----
+	// deflector ─┬─ barrier ── phase ─┬─ aegis
+	//            └─ reflex ── flux ───┘     (regenerating)
 	{ID: "deflector", Name: "Deflector", Kind: KindShield, Mass: 1, Cost: 5, Minerals: Minerals{1, 0, 2}, Req: Requirement{FieldEnergy, 1}, Shield: 20},
-	{ID: "barrier", Name: "Barrier Field", Kind: KindShield, Mass: 1, Cost: 10, Minerals: Minerals{2, 0, 5}, Req: Requirement{FieldEnergy, 4}, Shield: 50},
-	{ID: "phase", Name: "Phase Screen", Kind: KindShield, Mass: 2, Cost: 18, Minerals: Minerals{4, 0, 8}, Req: Requirement{FieldEnergy, 8}, Shield: 100},
-	{ID: "aegis", Name: "Aegis Lattice", Kind: KindShield, Mass: 2, Cost: 30, Minerals: Minerals{6, 2, 14}, Req: Requirement{FieldEnergy, 13}, Shield: 180},
-	// Armor
+	{ID: "barrier", Name: "Barrier Field", Kind: KindShield, Parents: []string{"deflector"}, Mass: 1, Cost: 10, Minerals: Minerals{2, 0, 5}, Req: Requirement{FieldEnergy, 4}, Shield: 50},
+	{ID: "reflex", Name: "Reflex Screen", Kind: KindShield, Parents: []string{"deflector"}, Mass: 1, Cost: 10, Minerals: Minerals{1, 1, 5}, Req: Requirement{FieldEnergy, 4}, Shield: 32, Regen: 30},
+	{ID: "phase", Name: "Phase Screen", Kind: KindShield, Parents: []string{"barrier"}, Mass: 2, Cost: 18, Minerals: Minerals{4, 0, 8}, Req: Requirement{FieldEnergy, 8}, Shield: 100},
+	{ID: "flux", Name: "Flux Mantle", Kind: KindShield, Parents: []string{"reflex"}, Mass: 2, Cost: 18, Minerals: Minerals{3, 2, 8}, Req: Requirement{FieldEnergy, 8}, Shield: 65, Regen: 35},
+	{ID: "aegis", Name: "Aegis Lattice", Kind: KindShield, Parents: []string{"phase", "flux"}, Mass: 2, Cost: 30, Minerals: Minerals{6, 2, 14}, Req: Requirement{FieldEnergy, 13}, Shield: 180, Regen: 15},
+
+	// ---- Armor (Construction) ----
+	// steel ─┬─ ceramite ── nanoweave ─┬─ neutronic   (light)
+	//        └─ reactive ── bastion ───┘              (heavy)
 	{ID: "steel", Name: "Steel Plating", Kind: KindArmor, Mass: 9, Cost: 5, Minerals: Minerals{8, 0, 0}, Req: Requirement{FieldConstruction, 0}, Armor: 50},
-	{ID: "ceramite", Name: "Ceramite Plating", Kind: KindArmor, Mass: 8, Cost: 10, Minerals: Minerals{8, 2, 0}, Req: Requirement{FieldConstruction, 3}, Armor: 100},
-	{ID: "nanoweave", Name: "Nanoweave Armor", Kind: KindArmor, Mass: 6, Cost: 18, Minerals: Minerals{10, 4, 2}, Req: Requirement{FieldConstruction, 7}, Armor: 180},
-	{ID: "neutronic", Name: "Neutronic Shell", Kind: KindArmor, Mass: 8, Cost: 30, Minerals: Minerals{16, 6, 4}, Req: Requirement{FieldConstruction, 12}, Armor: 300},
-	// Scanners
+	{ID: "ceramite", Name: "Ceramite Plating", Kind: KindArmor, Parents: []string{"steel"}, Mass: 6, Cost: 10, Minerals: Minerals{8, 2, 0}, Req: Requirement{FieldConstruction, 3}, Armor: 95},
+	{ID: "reactive", Name: "Reactive Plating", Kind: KindArmor, Parents: []string{"steel"}, Mass: 15, Cost: 9, Minerals: Minerals{14, 0, 1}, Req: Requirement{FieldConstruction, 3}, Armor: 135},
+	{ID: "nanoweave", Name: "Nanoweave Armor", Kind: KindArmor, Parents: []string{"ceramite"}, Mass: 5, Cost: 18, Minerals: Minerals{10, 4, 2}, Req: Requirement{FieldConstruction, 7}, Armor: 180},
+	{ID: "bastion", Name: "Bastion Plate", Kind: KindArmor, Parents: []string{"reactive"}, Mass: 22, Cost: 16, Minerals: Minerals{22, 2, 2}, Req: Requirement{FieldConstruction, 7}, Armor: 270},
+	{ID: "neutronic", Name: "Neutronic Shell", Kind: KindArmor, Parents: []string{"nanoweave", "bastion"}, Mass: 8, Cost: 30, Minerals: Minerals{16, 6, 4}, Req: Requirement{FieldConstruction, 12}, Armor: 320},
+
+	// ---- Electronics ----
+	// optic ── gravimetric ── hyperwave ── omniscope
+	// targeting ── battlecomp
 	{ID: "optic", Name: "Optic Array", Kind: KindScanner, Mass: 2, Cost: 3, Minerals: Minerals{1, 0, 1}, Req: Requirement{FieldElectronics, 0}, Scan: 50},
-	{ID: "gravimetric", Name: "Gravimetric Array", Kind: KindScanner, Mass: 3, Cost: 8, Minerals: Minerals{2, 0, 3}, Req: Requirement{FieldElectronics, 3}, Scan: 100},
-	{ID: "hyperwave", Name: "Hyperwave Array", Kind: KindScanner, Mass: 3, Cost: 15, Minerals: Minerals{3, 0, 5}, Req: Requirement{FieldElectronics, 7}, Scan: 160},
-	{ID: "omniscope", Name: "Omniscope", Kind: KindScanner, Mass: 4, Cost: 25, Minerals: Minerals{4, 2, 8}, Req: Requirement{FieldElectronics, 12}, Scan: 250},
-	// Utility
+	{ID: "gravimetric", Name: "Gravimetric Array", Kind: KindScanner, Parents: []string{"optic"}, Mass: 3, Cost: 8, Minerals: Minerals{2, 0, 3}, Req: Requirement{FieldElectronics, 3}, Scan: 100},
+	{ID: "hyperwave", Name: "Hyperwave Array", Kind: KindScanner, Parents: []string{"gravimetric"}, Mass: 3, Cost: 15, Minerals: Minerals{3, 0, 5}, Req: Requirement{FieldElectronics, 7}, Scan: 160},
+	{ID: "omniscope", Name: "Omniscope", Kind: KindScanner, Parents: []string{"hyperwave"}, Mass: 4, Cost: 25, Minerals: Minerals{4, 2, 8}, Req: Requirement{FieldElectronics, 12}, Scan: 250},
+	{ID: "targeting", Name: "Targeting Computer", Kind: KindComputer, Mass: 2, Cost: 8, Minerals: Minerals{0, 1, 3}, Req: Requirement{FieldElectronics, 2}, Targeting: 15},
+	{ID: "battlecomp", Name: "Battle Computer", Kind: KindComputer, Parents: []string{"targeting"}, Mass: 3, Cost: 18, Minerals: Minerals{0, 2, 6}, Req: Requirement{FieldElectronics, 7}, Targeting: 30},
+
+	// ---- Utility ----
 	{ID: "fueltank", Name: "Fuel Cell", Kind: KindFuel, Mass: 3, Cost: 4, Minerals: Minerals{5, 0, 0}, Req: Requirement{FieldPropulsion, 0}, Fuel: 150},
 	{ID: "cargopod", Name: "Cargo Pod", Kind: KindCargo, Mass: 5, Cost: 5, Minerals: Minerals{5, 0, 2}, Req: Requirement{FieldConstruction, 0}, Cargo: 50},
-	{ID: "superpod", Name: "Compression Hold", Kind: KindCargo, Mass: 7, Cost: 12, Minerals: Minerals{8, 0, 6}, Req: Requirement{FieldConstruction, 6}, Cargo: 120},
-	// Race-unique components.
-	{ID: "harmonic", Name: "Harmonic Ward", Kind: KindShield, Race: "solari", Mass: 1, Cost: 6, Minerals: Minerals{1, 0, 3}, Req: Requirement{FieldEnergy, 0}, Shield: 30},
+	{ID: "superpod", Name: "Compression Hold", Kind: KindCargo, Parents: []string{"cargopod"}, Mass: 7, Cost: 12, Minerals: Minerals{8, 0, 6}, Req: Requirement{FieldConstruction, 6}, Cargo: 120},
+	{ID: "colony", Name: "Colony Module", Kind: KindColony, Mass: 15, Cost: 10, Minerals: Minerals{8, 4, 8}, Req: Requirement{FieldBiotech, 0}, Cargo: 25},
+
+	// ---- Race-unique components ----
+	{ID: "harmonic", Name: "Harmonic Ward", Kind: KindShield, Race: "solari", Mass: 1, Cost: 6, Minerals: Minerals{1, 0, 3}, Req: Requirement{FieldEnergy, 0}, Shield: 30, Regen: 10},
 	{ID: "tidecaller", Name: "Tidecaller Hold", Kind: KindCargo, Race: "thalassi", Mass: 5, Cost: 8, Minerals: Minerals{6, 0, 3}, Req: Requirement{FieldConstruction, 0}, Cargo: 90},
 	{ID: "brood", Name: "Brood Chamber", Kind: KindColony, Race: "ossuan", Mass: 15, Cost: 12, Minerals: Minerals{8, 4, 8}, Req: Requirement{FieldBiotech, 0}, Cargo: 50},
-	{ID: "forge", Name: "Forge Hammer", Kind: KindWeapon, Race: "vhorr", Mass: 6, Cost: 7, Minerals: Minerals{6, 2, 0}, Req: Requirement{FieldWeapons, 0}, Damage: 16},
-	{ID: "lattice", Name: "Lattice Eye", Kind: KindScanner, Race: "lyrran", Mass: 2, Cost: 6, Minerals: Minerals{1, 1, 2}, Req: Requirement{FieldElectronics, 0}, Scan: 90},
+	{ID: "forge", Name: "Forge Hammer", Kind: KindWeapon, Class: ClassKinetic, Race: "vhorr", Mass: 6, Cost: 7, Minerals: Minerals{6, 2, 0}, Req: Requirement{FieldWeapons, 0}, Damage: 16, Range: 2},
+	{ID: "lattice", Name: "Lattice Eye", Kind: KindScanner, Race: "lyrran", Mass: 2, Cost: 6, Minerals: Minerals{1, 1, 2}, Req: Requirement{FieldElectronics, 0}, Scan: 90, Targeting: 10},
 	{ID: "bedrock", Name: "Bedrock Plating", Kind: KindArmor, Race: "durmak", Mass: 10, Cost: 7, Minerals: Minerals{12, 0, 0}, Req: Requirement{FieldConstruction, 0}, Armor: 80},
-	{ID: "skimmer", Name: "Void Skimmer", Kind: KindEngine, Race: "nykesh", Mass: 6, Cost: 9, Minerals: Minerals{4, 0, 2}, Req: Requirement{FieldPropulsion, 0}, IdealWarp: 6, MaxWarp: 8},
-	{ID: "colony", Name: "Colony Module", Kind: KindColony, Mass: 15, Cost: 10, Minerals: Minerals{8, 4, 8}, Req: Requirement{FieldBiotech, 0}, Cargo: 25},
+	{ID: "skimmer", Name: "Void Skimmer", Kind: KindEngine, Race: "nykesh", Mass: 6, Cost: 9, Minerals: Minerals{4, 0, 2}, Req: Requirement{FieldPropulsion, 0}, IdealWarp: 6, MaxWarp: 8, BattleSpeed: 1},
 }
 
 var hullByID = map[string]*Hull{}
@@ -185,7 +244,11 @@ func init() {
 		hullByID[Hulls[i].ID] = &Hulls[i]
 	}
 	for i := range Components {
-		compByID[Components[i].ID] = &Components[i]
+		c := &Components[i]
+		if len(c.Parents) > 0 {
+			c.UnlockCost = UnlockCost(c.Req.Level)
+		}
+		compByID[c.ID] = c
 	}
 }
 
