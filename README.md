@@ -99,8 +99,17 @@ JavaScript client, and it runs on Fly.io.
     holds their world.
   - Armed enemies that win the space battle shoot at undefended stations. Damaged
     stations repair 10% a turn when left alone.
-  - The Empire tab lists your stations.
-  - The AI deploys stations at rich sites and sends its miners to collect from them.
+  - **Upgrades**, installed from the station's panel, one at a time:
+    - Drill refits: Strip Miner → Deep Core Drill → Gravitic Harvester (68 / 120 /
+      200 kT per mineral per turn). Each needs that part researched first.
+    - Storage Bays I–IV: +400 kT storage and +60 armor each. They need Construction
+      0 / 3 / 6 / 10.
+
+    Upgrades cost minerals, paid from the station's storage (or from the planet's
+    surface at your own worlds), and take 2–3 turns to install.
+  - The Empire tab lists your stations with their fittings.
+  - The AI deploys stations at rich sites, sends its miners to collect from them, and
+    upgrades them when it can afford to.
 - **Ramscoops.** A separate engine line at Propulsion 1, 4, 7, 11 and 16 burns no
   fuel at all, but each is one warp slower than the fueled drive of its tier. Ramscoop
   escorts add nothing to their fleet's fuel bill.

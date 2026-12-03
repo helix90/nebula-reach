@@ -790,3 +790,67 @@ func TestMiningStations(t *testing.T) {
 		t.Error("the raided station should be destroyed, the other kept")
 	}
 }
+
+func TestStationUpgrades(t *testing.T) {
+	g := newTestGame(t, 1, 0, "small")
+	p := g.Players[0]
+	var rock *Planet
+	for _, pl := range g.Planets {
+		if pl.Asteroid {
+			rock = pl
+			break
+		}
+	}
+	f := g.newFleet(p.ID, "Builder", rock.X, rock.Y)
+	f.Stacks = []Stack{{p.designByName("Station Ship").ID, 1}}
+	g.buildStation(f, rock)
+	s := g.StationAt(rock.ID)
+	opts := g.StationOptions(s)
+	if len(opts) != 2 || opts[0].OK || opts[1].OK {
+		t.Fatalf("a new station can't afford or use upgrades yet: %+v", opts)
+	}
+	if err := g.UpgradeStation(p, s.ID, UpgradeStorage); err == nil {
+		t.Error("upgrade without minerals should fail")
+	}
+
+	// Storage bay I paid for from the station's own stock.
+	s.Stock = Minerals{500, 500, 500}
+	if err := g.UpgradeStation(p, s.ID, UpgradeStorage); err != nil {
+		t.Fatal(err)
+	}
+	if s.Stock != (Minerals{450, 485, 475}) || s.Upgrade == nil {
+		t.Errorf("stock after paying %v", s.Stock)
+	}
+	if err := g.UpgradeStation(p, s.ID, UpgradeStorage); err == nil {
+		t.Error("only one upgrade at a time")
+	}
+	cap, armor := s.Cap, s.MaxArmor
+	g.progressUpgrade(s)
+	g.progressUpgrade(s)
+	if s.Cap != cap+storageBay || s.MaxArmor != armor+60 || s.StorageLevel != 1 || s.Upgrade != nil {
+		t.Errorf("storage upgrade not installed: %+v", s)
+	}
+	// Bay II needs Construction 3.
+	if o := g.StationOptions(s)[1]; o.OK || o.Reason == "" {
+		t.Errorf("bay II should need tech: %+v", o)
+	}
+
+	// Drill refits need the researched part.
+	if o := g.StationOptions(s)[0]; o.OK {
+		t.Error("strip drills need research")
+	}
+	p.Tech[FieldConstruction] = 4
+	p.Unlocked["stripminer"] = true
+	if err := g.UpgradeStation(p, s.ID, UpgradeDrill); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 3; i++ {
+		g.progressUpgrade(s)
+	}
+	if s.Mining != stationDrillRate(ComponentByID("stripminer")) || s.DrillTier != 1 {
+		t.Errorf("drill refit: mining %d tier %d", s.Mining, s.DrillTier)
+	}
+	if v := g.ViewFor(p); len(v.Stations) != 1 || len(v.Stations[0].Options) != 2 || v.Stations[0].PaysFrom == "" {
+		t.Errorf("station view %+v", v.Stations)
+	}
+}

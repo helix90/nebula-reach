@@ -420,3 +420,36 @@ func (g *Game) SetSubmitted(p *Player, v bool) error {
 	p.Submitted = v
 	return nil
 }
+
+// UpgradeStation starts installing the next drill or storage upgrade, paying
+// for it at once.
+func (g *Game) UpgradeStation(p *Player, stationID int, kind string) error {
+	if err := g.checkActive(p); err != nil {
+		return err
+	}
+	var s *Station
+	for _, st := range g.Stations {
+		if st.ID == stationID && st.Owner == p.ID {
+			s = st
+		}
+	}
+	if s == nil {
+		return errors.New("no such station")
+	}
+	for _, o := range g.StationOptions(s) {
+		if o.Kind != kind {
+			continue
+		}
+		if !o.OK {
+			return fmt.Errorf("cannot install %s: %s", o.Name, o.Reason)
+		}
+		if pl := g.Planet(s.PlanetID); pl != nil && pl.Owner == s.Owner {
+			pl.Surface = pl.Surface.Sub(o.Cost)
+		} else {
+			s.Stock = s.Stock.Sub(o.Cost)
+		}
+		s.Upgrade = &StationUpgrade{Kind: kind, Name: o.Name, TurnsLeft: o.Turns}
+		return nil
+	}
+	return errors.New("no upgrade of that kind is left")
+}

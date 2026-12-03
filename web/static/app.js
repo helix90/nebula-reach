@@ -602,9 +602,20 @@ class GameUI {
           <div class="muted" style="font-size:12px">${station.mining} kT per mineral per turn at 100% · scanner ${station.scan} ly</div></td></tr>
           ${own ? '<tr><td>Delivery</td><td>Straight onto the planet\'s surface</td></tr>'
             : `<tr><td>Storage</td><td>${station.stock.map((m, i) => `${m} ${catalog.minerals[i]}`).join(', ')} — ${station.stock.reduce((a, b) => a + b, 0)}/${station.cap} kT
-              <div class="muted" style="font-size:12px">Send a fleet with a cargo hold here with the Mine task to collect.</div></td></tr>`}`;
+              <div class="muted" style="font-size:12px">Send a fleet with a cargo hold here with the Mine task to collect.</div></td></tr>`}
+          <tr><td>Fittings</td><td>${STATION_DRILLS[station.drillTier || 0]} drills · ${station.storageLevel || 0}/4 storage bays</td></tr>`;
       }
       h += `</table>`;
+      if (station.own) {
+        h += `<h4>Station upgrades</h4>`;
+        if (station.upgrade) h += `<p class="good">🔧 Installing ${esc(station.upgrade.name)}: ${station.upgrade.turnsLeft} turn${station.upgrade.turnsLeft === 1 ? '' : 's'} left</p>`;
+        const opts = station.options || [];
+        h += opts.length ? `<table class="grid">${opts.map((o) => `<tr><td><b>${esc(o.name)}</b><div class="muted" style="font-size:12px">${esc(o.effect)} · ${o.turns} turns</div></td>
+            <td style="font-size:12px">${o.cost.map((m, i) => `${m} ${catalog.minerals[i][0]}`).join(' ')}</td>
+            <td>${o.ok ? `<button class="small primary" data-upgrade="${o.kind}">Install</button>` : `<span class="muted" style="font-size:12px">${esc(o.reason)}</span>`}</td></tr>`).join('')}</table>
+            <p class="muted" style="font-size:12px">Paid in minerals ${esc(station.paysFrom)}.</p>`
+          : '<p class="muted">Fully upgraded.</p>';
+      }
     }
     if (own) h += `<h4>Production queue</h4><div id="queue"></div>`;
     const here = v.fleets.filter((f) => f.planetId === p.id);
@@ -618,6 +629,7 @@ class GameUI {
       e.stopPropagation();
       this.act('PUT', `/fleets/${b.dataset.mine}/waypoints`, { waypoints: [{ x: p.x, y: p.y, planetId: p.id, warp: 1, task: 'mine' }] }, 'Mining will begin this turn');
     }));
+    $$('[data-upgrade]', el).forEach((b) => (b.onclick = () => this.act('POST', `/stations/${station.id}/upgrade`, { kind: b.dataset.upgrade }, 'Upgrade started')));
     $$('[data-station]', el).forEach((b) => (b.onclick = (e) => {
       e.stopPropagation();
       this.act('PUT', `/fleets/${b.dataset.station}/waypoints`, { waypoints: [{ x: p.x, y: p.y, planetId: p.id, warp: 1, task: 'station' }] }, 'The station will be built this turn');
@@ -844,9 +856,9 @@ class GameUI {
       ${mine.sort((x, y) => y.pop - x.pop).map((p) => `<tr class="clickable" data-planet="${p.id}"><td>${esc(p.name)}</td><td>${fmt(p.pop)}</td><td>${p.resources}</td><td>${p.hab}%</td></tr>`).join('')}</table>`;
     const stations = (this.view.stations || []).filter((st) => st.own);
     if (stations.length) {
-      h += `<h4>Mining stations (${stations.length})</h4><table class="grid"><tr><th>Station</th><th>Output/turn</th><th>Stored</th><th>Armor</th></tr>
+      h += `<h4>Mining stations (${stations.length})</h4><table class="grid"><tr><th>Station</th><th>Output/turn</th><th>Stored</th><th>Armor</th><th>Fittings</th></tr>
         ${stations.map((st) => `<tr class="clickable" data-planet="${st.planetId}"><td>${esc(st.name)}</td><td>${st.yield.reduce((a, b) => a + b, 0)} kT</td>
-          <td>${this.planet(st.planetId).owner === this.me.id ? '—' : `${st.stock.reduce((a, b) => a + b, 0)}/${st.cap}`}</td><td>${st.armor}/${st.maxArmor}</td></tr>`).join('')}</table>`;
+          <td>${this.planet(st.planetId).owner === this.me.id ? '—' : `${st.stock.reduce((a, b) => a + b, 0)}/${st.cap}`}</td><td>${st.armor}/${st.maxArmor}</td><td title="${STATION_DRILLS[st.drillTier || 0]} drills, ${st.storageLevel || 0} storage bays">D${(st.drillTier || 0) + 1} S${st.storageLevel || 0}${st.upgrade ? ' 🔧' : ''}</td></tr>`).join('')}</table>`;
     }
     h += `<h4>Fleets (${fleets.length})</h4><table class="grid"><tr><th>Name</th><th>Ships</th><th>Location</th></tr>
       ${fleets.map((f) => `<tr class="clickable" data-fl="${f.id}"><td>${esc(f.name)}</td><td>${f.ships}</td><td>${f.planetId >= 0 ? esc(this.planet(f.planetId).name) : 'Deep space'}${f.waypoints && f.waypoints.length ? ' →' : ''}</td></tr>`).join('')}</table>`;
@@ -1034,3 +1046,6 @@ function compSummary(c) {
 
 // Rock offsets for drawing asteroid fields: [dx, dy, radius].
 const ASTEROID_ROCKS = [[-4, -1, 1.8], [2, -3, 1.4], [4, 2, 2], [-1, 3, 1.3], [0, 0, 1.1], [-5, 4, 1]];
+
+// Station drill tiers by refit count.
+const STATION_DRILLS = ['Basic', 'Strip Miner', 'Deep Core', 'Gravitic'];

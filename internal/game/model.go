@@ -1,6 +1,7 @@
 package game
 
 import (
+	"fmt"
 	"math"
 	"time"
 )
@@ -712,6 +713,17 @@ type Station struct {
 	MaxArmor int      `json:"maxArmor"`
 	Scan     int      `json:"scan"`
 	Built    int      `json:"built"`
+	// Upgrades installed, and the one being installed.
+	DrillTier    int             `json:"drillTier,omitempty"`
+	StorageLevel int             `json:"storageLevel,omitempty"`
+	Upgrade      *StationUpgrade `json:"upgrade,omitempty"`
+}
+
+// StationUpgrade is an upgrade being installed on a station.
+type StationUpgrade struct {
+	Kind      string `json:"kind"` // "drill" or "storage"
+	Name      string `json:"name"`
+	TurnsLeft int    `json:"turnsLeft"`
 }
 
 // StationAt returns the station orbiting a planet, if any.
@@ -736,4 +748,102 @@ func (g *Game) StationYield(s *Station) Minerals {
 		out[i] = int(float64(s.Mining*pl.Conc[i]) / 100 * owner.Race.MineMult)
 	}
 	return out
+}
+
+// ---- Station upgrades ----
+
+const (
+	UpgradeDrill   = "drill"
+	UpgradeStorage = "storage"
+)
+
+// stationDrills are the drill refits, in order. Each needs its mining part.
+var stationDrills = []string{"stripminer", "coredrill", "gravharvester"}
+
+// stationStorage gives the Construction level each storage bay needs.
+var stationStorage = []int{0, 3, 6, 10}
+
+const storageBay = 400 // kT per bay
+
+// StationOption describes the next upgrade on one track.
+type StationOption struct {
+	Kind   string   `json:"kind"`
+	Name   string   `json:"name"`
+	Effect string   `json:"effect"`
+	Cost   Minerals `json:"cost"`
+	Turns  int      `json:"turns"`
+	OK     bool     `json:"ok"`
+	Reason string   `json:"reason,omitempty"`
+}
+
+// stationDrillRate is the mining rate of a station refitted with a drill part:
+// as if deployed from a kit ship carrying two of them.
+func stationDrillRate(c *Component) int { return 2 * (10 + 2*c.Mining) }
+
+// StationOptions lists the next drill and storage upgrades for a station.
+func (g *Game) StationOptions(s *Station) []StationOption {
+	p := g.Player(s.Owner)
+	if p == nil {
+		return nil
+	}
+	var out []StationOption
+	if s.DrillTier < len(stationDrills) {
+		c := ComponentByID(stationDrills[s.DrillTier])
+		o := StationOption{Kind: UpgradeDrill, Name: c.Name + " refit", Turns: 3,
+			Effect: fmt.Sprintf("mining %d → %d kT per mineral per turn", s.Mining, max(s.Mining, stationDrillRate(c))),
+			Cost:   Minerals{c.Minerals[0] * 10, c.Minerals[1] * 10, c.Minerals[2] * 10}}
+		if !p.CanUse(c) {
+			o.Reason = "research " + c.Name + " first"
+		}
+		out = append(out, o)
+	}
+	if s.StorageLevel < len(stationStorage) {
+		lvl := s.StorageLevel + 1
+		o := StationOption{Kind: UpgradeStorage, Name: "Storage Bay " + []string{"I", "II", "III", "IV"}[s.StorageLevel], Turns: 2,
+			Effect: fmt.Sprintf("storage %d → %d kT, +60 armor", s.Cap, s.Cap+storageBay),
+			Cost:   Minerals{50 * lvl, 15 * lvl, 25 * lvl}}
+		if need := stationStorage[s.StorageLevel]; p.Tech[FieldConstruction] < need {
+			o.Reason = fmt.Sprintf("needs Construction %d", need)
+		}
+		out = append(out, o)
+	}
+	for i := range out {
+		o := &out[i]
+		switch {
+		case o.Reason != "":
+		case s.Upgrade != nil:
+			o.Reason = "already installing " + s.Upgrade.Name
+		case !g.stationFunds(s).Covers(o.Cost):
+			o.Reason = "not enough minerals " + g.stationFundsName(s)
+		default:
+			o.OK = true
+		}
+	}
+	return out
+}
+
+// Covers reports whether m holds at least c of every mineral.
+func (m Minerals) Covers(c Minerals) bool {
+	for i := range m {
+		if m[i] < c[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// stationFunds is what pays for upgrades: the planet's surface at our own
+// worlds, the station's storage elsewhere.
+func (g *Game) stationFunds(s *Station) Minerals {
+	if pl := g.Planet(s.PlanetID); pl != nil && pl.Owner == s.Owner {
+		return pl.Surface
+	}
+	return s.Stock
+}
+
+func (g *Game) stationFundsName(s *Station) string {
+	if pl := g.Planet(s.PlanetID); pl != nil && pl.Owner == s.Owner {
+		return "on " + pl.Name
+	}
+	return "in station storage"
 }

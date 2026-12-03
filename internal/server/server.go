@@ -148,6 +148,16 @@ func (s *Server) routes() {
 		return c.g.TransferFuel(c.p, c.intParam("fid"), b.Target, b.Amount)
 	}))
 
+	m.HandleFunc("POST /api/games/{id}/stations/{sid}/upgrade", s.player(false, func(c *ctx) error {
+		var b struct {
+			Kind string `json:"kind"`
+		}
+		if err := c.decode(&b); err != nil {
+			return err
+		}
+		return c.g.UpgradeStation(c.p, c.intParam("sid"), b.Kind)
+	}))
+
 	static := http.FileServerFS(s.static)
 	m.Handle("GET /", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/api/") {

@@ -985,6 +985,9 @@ func (g *Game) buildStation(f *Fleet, pl *Planet) {
 // our own worlds, and into the station's storage elsewhere.
 func (g *Game) stationMining() {
 	for _, s := range g.Stations {
+		g.progressUpgrade(s)
+	}
+	for _, s := range g.Stations {
 		pl := g.Planet(s.PlanetID)
 		yield := g.StationYield(s)
 		if pl == nil || yield.Total() == 0 {
@@ -1068,4 +1071,28 @@ func (g *Game) attackStations() {
 		out = append(out, s)
 	}
 	g.Stations = out
+}
+
+// progressUpgrade advances a station's upgrade and installs it when done.
+func (g *Game) progressUpgrade(s *Station) {
+	u := s.Upgrade
+	if u == nil {
+		return
+	}
+	u.TurnsLeft--
+	if u.TurnsLeft > 0 {
+		return
+	}
+	switch u.Kind {
+	case UpgradeDrill:
+		s.Mining = max(s.Mining, stationDrillRate(ComponentByID(stationDrills[s.DrillTier])))
+		s.DrillTier++
+	case UpgradeStorage:
+		s.Cap += storageBay
+		s.MaxArmor += 60
+		s.Armor += 60
+		s.StorageLevel++
+	}
+	s.Upgrade = nil
+	g.Players[s.Owner].Message(fmt.Sprintf("%s finished installing %s.", s.Name, u.Name))
 }

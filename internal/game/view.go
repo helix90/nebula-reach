@@ -154,6 +154,12 @@ type StationView struct {
 	Scan     int       `json:"scan,omitempty"`
 	Stock    *Minerals `json:"stock,omitempty"`
 	Yield    *Minerals `json:"yield,omitempty"`
+	// Own stations only.
+	DrillTier    int             `json:"drillTier,omitempty"`
+	StorageLevel int             `json:"storageLevel,omitempty"`
+	Upgrade      *StationUpgrade `json:"upgrade,omitempty"`
+	Options      []StationOption `json:"options,omitempty"`
+	PaysFrom     string          `json:"paysFrom,omitempty"`
 }
 
 func (g *Game) Summary() []PlayerSummary {
@@ -269,6 +275,8 @@ func (g *Game) ViewFor(p *Player) GameView {
 		if own {
 			stock, yield := s.Stock, g.StationYield(s)
 			sv.Mining, sv.Cap, sv.Scan, sv.Stock, sv.Yield = s.Mining, s.Cap, s.Scan, &stock, &yield
+			sv.DrillTier, sv.StorageLevel, sv.Upgrade = s.DrillTier, s.StorageLevel, s.Upgrade
+			sv.Options, sv.PaysFrom = g.StationOptions(s), g.stationFundsName(s)
 		}
 		v.Stations = append(v.Stations, sv)
 	}

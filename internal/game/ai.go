@@ -15,6 +15,7 @@ func (g *Game) runAI(p *Player, rng *rand.Rand) {
 	g.aiFleets(p, rng)
 	g.aiTankers(p)
 	g.aiMiners(p)
+	g.aiStationUpgrades(p)
 	p.Submitted = true
 }
 
@@ -40,10 +41,11 @@ var aiDoctrines = [][]string{
 	{"seeker", "siege", "swarm", "hellfire", "reflex", "flux", "battlecomp"},    // missileer
 }
 
-// Every doctrine also develops the first ramscoop for long-range scouting.
+// Every doctrine also develops the first ramscoop for long-range scouting,
+// and the mining drills that station refits need.
 func init() {
 	for i := range aiDoctrines {
-		aiDoctrines[i] = append(aiDoctrines[i], "ionscoop")
+		aiDoctrines[i] = append(aiDoctrines[i], "ionscoop", "stripminer", "coredrill", "gravharvester")
 	}
 }
 
@@ -814,4 +816,21 @@ func (g *Game) aiNearest(f *Fleet, cands []*Planet, skip map[int]bool, bonus fun
 	}
 	sort.Slice(cs, func(i, j int) bool { return cs[i].v < cs[j].v })
 	return cs[0].pl
+}
+
+// aiStationUpgrades installs station upgrades whenever they are affordable,
+// preferring drills, and storage once a station's hold is filling up.
+func (g *Game) aiStationUpgrades(p *Player) {
+	for _, s := range g.Stations {
+		if s.Owner != p.ID || s.Upgrade != nil {
+			continue
+		}
+		full := s.Stock.Total() > s.Cap*3/4
+		for _, o := range g.StationOptions(s) {
+			if o.OK && (o.Kind == UpgradeDrill || full) {
+				_ = g.UpgradeStation(p, s.ID, o.Kind)
+				break
+			}
+		}
+	}
 }
