@@ -68,6 +68,20 @@ JavaScript client, and it runs on Fly.io.
     reserve.
   - Send a tanker along with a fleet on the same waypoints, or merge it in, to
     extend the fleet's range. A ramscoop tanker spends none of its load on travel.
+- **Mining ships.** Asteroid fields are scattered between the stars. They can't be
+  colonized, but they are rich in minerals. Ships with mining parts harvest asteroids
+  and unclaimed worlds:
+  - Parts: Mining Laser → Strip Miner → Deep Core Drill → Gravitic Harvester
+    (Construction 0 / 4 / 8 / 13). They go on the Mining Barge hull or any other hull.
+  - Every empire starts with a Miner design.
+  - Use the **Mine** waypoint task, or **⛏ Mine here** on the planet panel. Each turn
+    the fleet extracts its mining rate × concentration of each mineral, picking up
+    loose surface minerals first. Racial mining bonuses apply.
+  - When the hold is full, the fleet hauls the load to your nearest world, unloads it,
+    and flies back to carry on. New orders end the run.
+  - Mining wears down a body's concentration, and asteroids wear out four times as
+    fast as planets.
+  - The AI builds miners and works the richest sites within its reach.
 - **Ramscoops.** A separate engine line at Propulsion 1, 4, 7, 11 and 16 burns no
   fuel at all, but each is one warp slower than the fueled drive of its tier. Ramscoop
   escorts add nothing to their fleet's fuel bill.

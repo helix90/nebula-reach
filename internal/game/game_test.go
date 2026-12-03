@@ -554,3 +554,96 @@ func TestAITankersRescueStrandedFleets(t *testing.T) {
 		t.Errorf("after rescue: stranded %d, tanker orders %v", len(g.aiStranded(p)), tk.Waypoints)
 	}
 }
+
+func TestMiningShips(t *testing.T) {
+	g := newTestGame(t, 1, 0, "small")
+	p := g.Players[0]
+	var home, rock, other *Planet
+	for _, pl := range g.Planets {
+		switch {
+		case pl.Owner == p.ID:
+			home = pl
+		case pl.Asteroid && rock == nil:
+			rock = pl
+		case !pl.Asteroid && pl.Owner < 0 && other == nil:
+			other = pl
+		}
+	}
+	if rock == nil || home == nil {
+		t.Fatal("expected asteroid fields")
+	}
+	miner := p.designByName("Miner")
+	ms := miner.Stats()
+	if ms.Mining != 10 || ms.Cargo == 0 {
+		t.Fatalf("miner stats %+v", ms)
+	}
+	// Park the miner next to the asteroid so the trip is short.
+	f := g.newFleet(p.ID, "Miner", rock.X, rock.Y)
+	f.Stacks = []Stack{{miner.ID, 1}}
+	f.Fuel = float64(ms.Fuel)
+	f.Waypoints = []Waypoint{{X: rock.X, Y: rock.Y, PlanetID: rock.ID, Warp: 5, Task: TaskMine}}
+
+	// Colony ships can't settle asteroids.
+	col := g.newFleet(p.ID, "Col", rock.X, rock.Y)
+	col.Stacks = []Stack{{p.designByName("Colony Ship").ID, 1}}
+	col.Cargo.Colonists = 10
+	g.colonize(col, rock)
+	if rock.Owner >= 0 {
+		t.Fatal("asteroid was colonized")
+	}
+
+	g.arrivalTasks()
+	if !f.Mining || f.MineSite != rock.ID {
+		t.Fatalf("mining not started: %v %d", f.Mining, f.MineSite)
+	}
+	want := g.MiningYield(f, rock)
+	conc := rock.Conc
+	g.mining()
+	if f.Cargo.Minerals != want || want.Total() == 0 {
+		t.Fatalf("mined %v, want %v", f.Cargo.Minerals, want)
+	}
+	// Keep mining until the hold is full; then it heads home and back.
+	for i := 0; i < 50 && len(f.Waypoints) == 0; i++ {
+		g.mining()
+	}
+	if f.Cargo.Total() > ms.Cargo || len(f.Waypoints) != 2 || f.Waypoints[0].PlanetID != home.ID || f.Waypoints[1].Task != TaskMine {
+		t.Fatalf("haul orders %+v cargo %v/%d", f.Waypoints, f.Cargo, ms.Cargo)
+	}
+	if rock.Conc == conc {
+		t.Error("asteroid concentration should wear down")
+	}
+	load := f.Cargo.Minerals
+	before := home.Surface
+	for i := 0; i < 40 && f.Cargo.Total() > 0; i++ {
+		g.moveFleets()
+		g.arrivalTasks()
+		g.mining()
+		g.refuel()
+	}
+	if got := home.Surface; got[0] != before[0]+load[0] || got[1] != before[1]+load[1] || got[2] != before[2]+load[2] {
+		t.Errorf("home surface %v, want %v + %v", got, before, load)
+	}
+	// It goes back to the asteroid to carry on.
+	for i := 0; i < 40 && dist(f.X, f.Y, rock.X, rock.Y) > 0.01; i++ {
+		g.moveFleets()
+		g.arrivalTasks()
+		g.mining()
+		g.refuel()
+	}
+	if !f.Mining || dist(f.X, f.Y, rock.X, rock.Y) > 0.01 {
+		t.Errorf("miner did not return to the asteroid")
+	}
+
+	// Inhabited worlds can't be mined; new orders end the run.
+	if err := g.SetWaypoints(p, f.ID, []Waypoint{{PlanetID: home.ID, Warp: 5, Task: TaskMine}}); err != nil {
+		t.Fatal(err)
+	}
+	if f.Mining {
+		t.Error("new orders should stop mining")
+	}
+	f.X, f.Y = home.X, home.Y
+	g.arrivalTasks()
+	if f.Mining {
+		t.Error("should not mine our own planet")
+	}
+}

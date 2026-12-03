@@ -33,6 +33,7 @@ type PlanetView struct {
 	Factories int         `json:"factories"`
 	Defenses  int         `json:"defenses"`
 	Homeworld bool        `json:"homeworld,omitempty"`
+	Asteroid  bool        `json:"asteroid,omitempty"`
 	// Owned-planet details.
 	MaxPop    int         `json:"maxPop,omitempty"`
 	Resources int         `json:"resources,omitempty"`
@@ -64,6 +65,9 @@ type FleetView struct {
 	Stats     *FleetStats `json:"stats,omitempty"`
 	Waypoints []Waypoint  `json:"waypoints,omitempty"`
 	PlanetID  int         `json:"planetId"`
+	Mining    bool        `json:"mining,omitempty"`
+	MineSite  int         `json:"mineSite,omitempty"`
+	MineYield *Minerals   `json:"mineYield,omitempty"`
 }
 
 type DesignView struct {
@@ -178,7 +182,7 @@ func (g *Game) ViewFor(p *Player) GameView {
 	v.Me = me
 
 	for _, pl := range g.Planets {
-		pv := PlanetView{ID: pl.ID, Name: pl.Name, X: pl.X, Y: pl.Y, Owner: -1}
+		pv := PlanetView{ID: pl.ID, Name: pl.Name, X: pl.X, Y: pl.Y, Owner: -1, Asteroid: pl.Asteroid}
 		if in := p.Intel[pl.ID]; in != nil {
 			pv.Known = true
 			pv.SeenTurn = in.Turn
@@ -189,6 +193,9 @@ func (g *Game) ViewFor(p *Player) GameView {
 			pv.Conc = in.Conc
 			pv.Surface = in.Surface
 			pv.Mines, pv.Factories, pv.Defenses = in.Mines, in.Factories, in.Defenses
+		}
+		if pl.Asteroid {
+			pv.Hab = 0
 		}
 		if pl.Owner == p.ID {
 			pv.Known, pv.SeenTurn, pv.Owner = true, g.Turn, p.ID
@@ -266,6 +273,11 @@ func (g *Game) ViewFor(p *Player) GameView {
 			fv.Fuel = f.Fuel
 			fv.Stats = &fs
 			fv.Waypoints = f.Waypoints
+			if f.Mining {
+				fv.Mining, fv.MineSite = true, f.MineSite
+				y := g.MiningYield(f, g.Planet(f.MineSite))
+				fv.MineYield = &y
+			}
 			me.Totals.Ships += fv.Ships
 		} else {
 			fv.Name = owner.Name + " fleet"

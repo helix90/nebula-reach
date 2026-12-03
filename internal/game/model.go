@@ -110,6 +110,11 @@ type Planet struct {
 	Defenses  int         `json:"defenses"`
 	Homeworld bool        `json:"homeworld"`
 	Queue     []QueueItem `json:"queue"`
+	// Asteroid fields can't be colonized, only mined by ships.
+	Asteroid bool `json:"asteroid,omitempty"`
+	// Dug counts kT stripped from the crust by mining ships; concentration
+	// drops as it builds up.
+	Dug Minerals `json:"dug"`
 }
 
 type Design struct {
@@ -135,6 +140,7 @@ const (
 	TaskNone     = ""
 	TaskColonize = "colonize"
 	TaskUnload   = "unload"
+	TaskMine     = "mine"
 )
 
 type Waypoint struct {
@@ -155,6 +161,9 @@ type Fleet struct {
 	Cargo     Cargo      `json:"cargo"`
 	Fuel      float64    `json:"fuel"`
 	Waypoints []Waypoint `json:"waypoints"`
+	// Mining fleets harvest MineSite each turn they hold position there.
+	Mining   bool `json:"mining,omitempty"`
+	MineSite int  `json:"mineSite,omitempty"`
 }
 
 // ---- Design statistics ----
@@ -184,6 +193,7 @@ type DesignStats struct {
 	FuelPerLY float64 `json:"fuelPerLY"` // at the efficient warp
 	FuelRange float64 `json:"fuelRange"` // light-years on a full tank at the efficient warp (0 = unlimited)
 	Tanker    bool    `json:"tanker"`    // can refuel other fleets
+	Mining    int     `json:"mining"`    // kT per mineral per turn at 100% concentration
 }
 
 func (d *Design) Stats() DesignStats {
@@ -253,6 +263,8 @@ func (d *Design) Stats() DesignStats {
 			s.Tanker = s.Tanker || c.Refuel
 		case KindCargo:
 			s.Cargo += c.Cargo
+		case KindMining:
+			s.Mining += c.Mining
 		case KindColony:
 			s.Cargo += c.Cargo
 			s.CanColonize = true
@@ -501,6 +513,7 @@ type FleetStats struct {
 	FuelUse  [11]float64 `json:"fuelUse"`
 	Ramscoop bool        `json:"ramscoop"`
 	Tanker   bool        `json:"tanker"` // has ships that can refuel other fleets
+	Mining   int         `json:"mining"` // mining rate (kT per mineral per turn at 100%)
 }
 
 func (g *Game) FleetStats(f *Fleet) FleetStats {
@@ -518,6 +531,7 @@ func (g *Game) FleetStats(f *Fleet) FleetStats {
 		fs.Ships += s.Count
 		fs.Mass += ds.Mass * s.Count
 		fs.FuelCap += ds.Fuel * s.Count
+		fs.Mining += ds.Mining * s.Count
 		fs.Tanker = fs.Tanker || ds.Tanker
 		fs.CargoCap += ds.Cargo * s.Count
 		fs.Damage += ds.Damage * s.Count
@@ -632,4 +646,19 @@ func (g *Game) removeDeadFleets() {
 
 func (p *Player) Message(format string) {
 	p.Messages = append(p.Messages, format)
+}
+
+// MiningYield is what a mining fleet extracts from a body in one turn, before
+// cargo space limits.
+func (g *Game) MiningYield(f *Fleet, pl *Planet) Minerals {
+	var out Minerals
+	owner := g.Player(f.Owner)
+	if owner == nil || pl == nil {
+		return out
+	}
+	rate := g.FleetStats(f).Mining
+	for i := range out {
+		out[i] = int(float64(rate*pl.Conc[i]) / 100 * owner.Race.MineMult)
+	}
+	return out
 }

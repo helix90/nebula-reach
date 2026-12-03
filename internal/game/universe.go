@@ -211,6 +211,7 @@ func (g *Game) Start() error {
 		pl.Message(fmt.Sprintf("Welcome, %s! Your homeworld %s awaits your orders.", pl.Name, hw.Name))
 	}
 	g.seedNearbyWorlds(rng)
+	g.placeAsteroids(rng, numPlanets/5, minSep*0.6, used)
 	g.Status = StatusActive
 	g.Turn = 1
 	g.updateIntel()
@@ -240,6 +241,7 @@ func (g *Game) seedDesigns(p *Player) {
 	p.addDesign("Colony Ship", "settler", "ion", "colony")
 	p.addDesign("Freighter", "hauler", "ion", "cargopod", "fueltank")
 	p.addDesign("Tanker", "tanker", "ion", "fueltank", "fueltank")
+	p.addDesign("Miner", "miningbarge", "ion", "mininglaser", "mininglaser", "cargopod")
 	p.addDesign("Picket", "corvette", "ion", "pulse", "pulse", "steel")
 	if a := ArchetypeByID(p.Race.Archetype); a != nil && a.SigName != "" {
 		p.addDesign(a.SigName, a.SigHull, a.SigSlots...)
@@ -300,5 +302,44 @@ func (g *Game) seedNearbyWorlds(rng *rand.Rand) {
 			reserved[pl.ID] = true
 			need--
 		}
+	}
+}
+
+// placeAsteroids scatters mineral-rich asteroid fields between the planets.
+func (g *Game) placeAsteroids(rng *rand.Rand, n int, sep float64, used map[string]bool) {
+	n = max(n, 3)
+	kinds := []string{"Belt", "Field", "Cluster", "Drift"}
+	for tries := 0; n > 0 && tries < 5000; tries++ {
+		x := 10 + rng.Float64()*(g.Width-20)
+		y := 10 + rng.Float64()*(g.Height-20)
+		ok := true
+		for _, p := range g.Planets {
+			if dist(x, y, p.X, p.Y) < sep {
+				ok = false
+				break
+			}
+		}
+		if !ok {
+			continue
+		}
+		name := namePrefixes[rng.Intn(len(namePrefixes))] + nameSuffixes[rng.Intn(len(nameSuffixes))] + " " + kinds[rng.Intn(len(kinds))]
+		if used[name] {
+			continue
+		}
+		used[name] = true
+		a := &Planet{ID: len(g.Planets), Name: name, X: math.Round(x*10) / 10, Y: math.Round(y*10) / 10, Owner: -1, Asteroid: true}
+		for i := 0; i < NumEnv; i++ {
+			a.Env[i] = rng.Intn(101)
+		}
+		// Rich in one mineral, decent in the others.
+		rich := rng.Intn(NumMinerals)
+		for i := 0; i < NumMinerals; i++ {
+			a.Conc[i] = 30 + rng.Intn(50)
+			if i == rich {
+				a.Conc[i] = 90 + rng.Intn(60)
+			}
+		}
+		g.Planets = append(g.Planets, a)
+		n--
 	}
 }

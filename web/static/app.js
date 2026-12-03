@@ -449,6 +449,18 @@ class GameUI {
     for (const p of v.planets) {
       const [x, y] = this.toScreen(p.x, p.y);
       if (x < -50 || y < -50 || x > W + 50 || y > H + 50) continue;
+      if (p.asteroid) {
+        ctx.fillStyle = p.known ? '#b59a72' : '#5a5247';
+        for (const [dx, dy, rr] of ASTEROID_ROCKS) { ctx.beginPath(); ctx.arc(x + dx, y + dy, rr, 0, Math.PI * 2); ctx.fill(); }
+        if (v.fleets.some((f) => f.own && f.mining && f.mineSite === p.id)) {
+          ctx.strokeStyle = '#e0b85a'; ctx.setLineDash([2, 3]); ctx.beginPath(); ctx.arc(x, y, 9, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+        }
+        if (showNames && s > 0.7) {
+          ctx.fillStyle = '#8a7f6c'; ctx.font = 'italic 10px system-ui'; ctx.textAlign = 'center';
+          ctx.fillText(p.name, x, y + 15);
+        }
+        continue;
+      }
       let col = '#3a4566', r = 3;
       if (p.known) {
         if (p.owner >= 0) { col = v.players[p.owner].color; r = 4 + Math.min(4, Math.sqrt(p.pop / 50000)); }
@@ -545,10 +557,15 @@ class GameUI {
     h += `<div class="muted">(${p.x.toFixed(0)}, ${p.y.toFixed(0)}) · ${owner ? `<span style="color:${owner.color}">${esc(owner.name)}</span>` : p.known ? 'Uninhabited' : 'Unexplored'}
       ${p.known && !own ? ` · data from turn ${p.seenTurn}` : ''}</div>`;
     if (!p.known) {
-      h += `<p class="muted">Send a scout to learn about this world.</p>`;
+      h += `<p class="muted">${p.asteroid ? 'An asteroid field. Scout it to learn its mineral content.' : 'Send a scout to learn about this world.'}</p>`;
     } else {
-      const habCls = p.hab >= 50 ? 'good' : p.hab > 0 ? 'warn' : 'bad';
-      h += `<h4>Environment <span class="${habCls}" style="float:right">${p.hab}% habitable</span></h4>${this.envBars(p)}`;
+      if (p.asteroid) {
+        h += `<p class="muted">An asteroid field: it can't be colonized, but mining ships can harvest it. Asteroids are rich, but they wear out quickly.</p>`;
+      } else {
+        const habCls = p.hab >= 50 ? 'good' : p.hab > 0 ? 'warn' : 'bad';
+        h += `<h4>Environment <span class="${habCls}" style="float:right">${p.hab}% habitable</span></h4>${this.envBars(p)}`;
+        if (p.owner < 0) h += `<p class="muted" style="font-size:12px">Unclaimed: mining ships can harvest its minerals.</p>`;
+      }
       h += `<h4>Minerals</h4><table class="grid"><tr><th></th><th>Concentration</th><th>Surface</th>${own ? '<th>Mined/turn</th>' : ''}</tr>
         ${catalog.minerals.map((m, i) => `<tr><td>${m}</td><td>${p.conc[i]}</td><td>${fmt(p.surface[i])} kT</td>${own ? `<td>${p.mineRate[i]}</td>` : ''}</tr>`).join('')}</table>`;
       if (p.owner >= 0) {
@@ -564,10 +581,15 @@ class GameUI {
     if (own) h += `<h4>Production queue</h4><div id="queue"></div>`;
     const here = v.fleets.filter((f) => f.planetId === p.id);
     if (here.length) {
-      h += `<h4>Fleets in orbit</h4><table class="grid">${here.map((f) => `<tr class="clickable" data-fleet="${f.id}"><td><span style="color:${v.players[f.owner].color}">▲</span> ${esc(f.name)}</td><td>${f.ships} ship${f.ships === 1 ? '' : 's'}</td></tr>`).join('')}</table>`;
+      h += `<h4>Fleets in orbit</h4><table class="grid">${here.map((f) => `<tr class="clickable" data-fleet="${f.id}"><td><span style="color:${v.players[f.owner].color}">▲</span> ${esc(f.name)}</td><td>${f.ships} ship${f.ships === 1 ? '' : 's'}</td>
+        <td>${f.own && f.mining && f.mineSite === p.id ? '<span class="good">⛏ mining</span>' : f.own && f.stats && f.stats.mining > 0 && p.owner < 0 ? `<button class="small" data-mine="${f.id}">⛏ Mine here</button>` : ''}</td></tr>`).join('')}</table>`;
     }
     el.innerHTML = h;
     $$('[data-fleet]', el).forEach((r) => (r.onclick = () => { this.sel = { type: 'fleet', id: +r.dataset.fleet }; this.renderPanel(); this.draw(); }));
+    $$('[data-mine]', el).forEach((b) => (b.onclick = (e) => {
+      e.stopPropagation();
+      this.act('PUT', `/fleets/${b.dataset.mine}/waypoints`, { waypoints: [{ x: p.x, y: p.y, planetId: p.id, warp: 1, task: 'mine' }] }, 'Mining will begin this turn');
+    }));
     if (own) this.renderQueue($('#queue', el), p);
   }
 
@@ -638,6 +660,7 @@ class GameUI {
       return;
     }
     const st = f.stats;
+    const wps = f.waypoints || [];
     h += `<div class="row" style="margin-top:6px"><button class="small" id="f-rename">Rename</button></div>`;
     h += `<h4>Ships</h4><table class="grid">${f.stacks.map((s) => `<tr><td>${esc(s.name)} <span class="muted">(${esc(s.hull)})</span></td><td>× ${s.count}</td>
       <td>${f.ships > 1 ? `<button class="small" data-split="${s.designId}" data-max="${s.count}">Split</button>` : ''}</td></tr>`).join('')}</table>`;
@@ -648,12 +671,13 @@ class GameUI {
         ${st.tanker ? '<div class="muted" style="font-size:12px">⛽ Tanker: each turn it tops up your other fleets here, keeping enough fuel to get home.</div>' : ''}</td></tr>
       <tr><td>Cargo</td><td>${f.cargo.colonists} kT colonists (${fmt(f.cargo.colonists * 100)}), ${f.cargo.minerals.map((m, i) => `${m} ${catalog.minerals[i]}`).join(', ')} — ${f.cargo.colonists + f.cargo.minerals.reduce((a, b) => a + b, 0)}/${st.cargoCap} kT</td></tr>
       <tr><td>Combat</td><td>${st.damage} damage${st.range ? `, range ${st.range}` : ''} · ${fmt(st.armor)} armor · ${st.shield} shields · battle speed ${st.speed}</td></tr>
-      <tr><td>Scanner</td><td>${st.scan} ly${st.canColonize ? ' · can colonize' : ''}</td></tr></table>`;
+      <tr><td>Scanner</td><td>${st.scan} ly${st.canColonize ? ' · can colonize' : ''}</td></tr>
+      ${st.mining ? `<tr><td>Mining</td><td>${st.mining} kT per mineral per turn at 100% concentration
+        ${f.mining ? `<div class="good" style="font-size:12px">⛏ ${wps.length ? 'Hauling a load from' : 'Mining'} ${esc(this.planet(f.mineSite).name)}${wps.length ? '' : `: +${f.mineYield.map((m, i) => `${m} ${catalog.minerals[i]}`).join(', ')} per turn`}</div>` : '<div class="muted" style="font-size:12px">Give a waypoint the Mine task to start a mining run.</div>'}</td></tr>` : ''}</table>`;
 
     // Waypoints.
     h += `<h4>Orders</h4>`;
     let px = f.x, py = f.y, total = 0, fuel = f.fuel;
-    const wps = f.waypoints || [];
     h += wps.length ? wps.map((w, i) => {
       const d = Math.hypot(w.x - px, w.y - py); px = w.x; py = w.y;
       total += Math.ceil(d / (w.warp * w.warp) || 0);
@@ -671,7 +695,7 @@ class GameUI {
       }
       return `<div class="wp" data-i="${i}"><span class="grow">${i + 1}. ${name} <span class="muted">${d.toFixed(0)} ly · ~${total} turn${total === 1 ? '' : 's'}${fuelStr}</span></span>
         <select data-act="warp">${Array.from({ length: st.maxWarp }, (_, k) => k + 1).map((k) => `<option ${k === w.warp ? 'selected' : ''} value="${k}">W${k}${k === st.idealWarp ? '*' : ''}</option>`).join('')}</select>
-        <select data-act="task"><option value="">No task</option><option value="colonize" ${w.task === 'colonize' ? 'selected' : ''}>Colonize</option><option value="unload" ${w.task === 'unload' ? 'selected' : ''}>Unload / invade</option></select>
+        <select data-act="task"><option value="">No task</option><option value="colonize" ${w.task === 'colonize' ? 'selected' : ''}>Colonize</option><option value="unload" ${w.task === 'unload' ? 'selected' : ''}>Unload / invade</option>${st.mining || w.task === 'mine' ? `<option value="mine" ${w.task === 'mine' ? 'selected' : ''}>Mine</option>` : ''}</select>
         <button class="small danger" data-act="del">✕</button></div>`;
     }).join('') : '<p class="muted">No orders: fleet holds position.</p>';
     h += `<div class="row"><button id="wp-mode" class="${this.wpMode ? 'primary' : ''}">${this.wpMode ? 'Done adding' : 'Add waypoints'}</button>
@@ -818,7 +842,7 @@ class GameUI {
     const avail = new Set(me.available), open = new Set(me.researchable);
     const mine = catalog.components.filter((c) => !c.race || c.race === me.raceId);
     const groups = [['Weapons', ['weapon']], ['Armor', ['armor']], ['Shields', ['shield']], ['Engines', ['engine']],
-      ['Electronics', ['scanner', 'computer']], ['Utility', ['cargo', 'fuel', 'colony']]];
+      ['Electronics', ['scanner', 'computer']], ['Utility', ['cargo', 'fuel', 'colony', 'mining']]];
     const node = (c) => {
       const kids = mine.filter((k) => k.parents && k.parents[0] === c.id);
       let status;
@@ -848,7 +872,7 @@ class GameUI {
     const hull = hullById(d.hull);
     let h = `<h3>Ship designs</h3><table class="grid"><tr><th>Name</th><th>Hull</th><th>Stats</th><th></th></tr>
       ${me.designs.map((x) => `<tr><td>${esc(x.name)}</td><td>${esc(hullById(x.hull).name)}</td>
-      <td class="muted" style="font-size:12px">W${x.stats.idealWarp}/${x.stats.maxWarp} · ${x.stats.damage} dmg${x.stats.range ? ' @' + x.stats.range : ''} · spd ${x.stats.speed} · ${x.stats.armor}+${x.stats.shield} hp${x.stats.engines ? (x.stats.ramscoop ? ' · ramscoop' : ` · ${x.stats.fuelRange} ly range`) : ''}${x.stats.tanker ? ` · tanker ${x.stats.fuel} mg` : ''}${x.stats.cargo ? ' · ' + x.stats.cargo + ' kT' : ''}${x.stats.canColonize ? ' · colony' : ''}<br>${costStr(x.stats.cost)}</td>
+      <td class="muted" style="font-size:12px">W${x.stats.idealWarp}/${x.stats.maxWarp} · ${x.stats.damage} dmg${x.stats.range ? ' @' + x.stats.range : ''} · spd ${x.stats.speed} · ${x.stats.armor}+${x.stats.shield} hp${x.stats.engines ? (x.stats.ramscoop ? ' · ramscoop' : ` · ${x.stats.fuelRange} ly range`) : ''}${x.stats.tanker ? ` · tanker ${x.stats.fuel} mg` : ''}${x.stats.mining ? ` · ⛏ ${x.stats.mining}` : ''}${x.stats.cargo ? ' · ' + x.stats.cargo + ' kT' : ''}${x.stats.canColonize ? ' · colony' : ''}<br>${costStr(x.stats.cost)}</td>
       <td><button class="small" data-copy="${x.id}" title="Copy into designer">Copy</button> <button class="small danger" data-del="${x.id}">✕</button></td></tr>`).join('')}</table>`;
     h += `<h4>Designer</h4><div class="form">
       <label>Name <input id="d-name" maxlength="40" value="${esc(d.name)}"></label>
@@ -887,7 +911,7 @@ class GameUI {
       if (!el) return;
       el.innerHTML = `Warp ${s.idealWarp || '-'} efficient / ${s.maxWarp || '-'} max · Mass ${s.mass} kT<br>
         ${!s.engines ? 'No engines' : s.ramscoop ? '<span class="good">Ramscoop: burns no fuel, unlimited range</span>' : `Fuel ${s.fuel} mg · burns ${s.fuelPerLY} mg/ly at warp ${s.idealWarp} (${s.fuelEff}% engine burn) · range ${s.fuelRange} ly`}${s.tanker ? ` · <span class="good">Tanker: can refuel other fleets (${s.fuel} mg)</span>` : ''}<br>
-        Damage ${s.damage}${s.range ? ` (range ${s.minRange === s.range ? s.range : s.minRange + '–' + s.range})` : ''} · Battle speed ${s.speed} · Armor ${s.armor} · Shields ${s.shield}${s.regen ? ` (+${s.regen}/round)` : ''}${s.targeting ? ` · Targeting +${s.targeting}%` : ''} · Cargo ${s.cargo} kT · Scanner ${s.scan} ly${s.canColonize ? ' · Colonizer' : ''}<br>
+        Damage ${s.damage}${s.range ? ` (range ${s.minRange === s.range ? s.range : s.minRange + '–' + s.range})` : ''} · Battle speed ${s.speed} · Armor ${s.armor} · Shields ${s.shield}${s.regen ? ` (+${s.regen}/round)` : ''}${s.targeting ? ` · Targeting +${s.targeting}%` : ''} · Cargo ${s.cargo} kT${s.mining ? ` · <span class="good">Mining ${s.mining} kT/mineral/turn</span>` : ''} · Scanner ${s.scan} ly${s.canColonize ? ' · Colonizer' : ''}<br>
         Cost: ${costStr(s.cost)}${r.error ? `<div class="error">${esc(r.error)}</div>` : ''}`;
     } catch { /* ignore */ }
   }
@@ -948,7 +972,11 @@ function compSummary(c) {
     case 'computer': return `(+${c.targeting}% missile accuracy)`;
     case 'fuel': return `(+${c.fuel} fuel${c.refuel ? ', refuels other fleets' : ''})`;
     case 'cargo': return `(${c.cargo} kT)`;
+    case 'mining': return `(mines ${c.mining} kT/turn)`;
     case 'colony': return `(colonize, ${c.cargo} kT)`;
   }
   return '';
 }
+
+// Rock offsets for drawing asteroid fields: [dx, dy, radius].
+const ASTEROID_ROCKS = [[-4, -1, 1.8], [2, -3, 1.4], [4, 2, 2], [-1, 3, 1.3], [0, 0, 1.1], [-5, 4, 1]];

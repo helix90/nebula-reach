@@ -44,6 +44,7 @@ func (g *Game) GenerateTurn() {
 	g.resolveCombat(rng)
 	g.bombPlanets()
 	g.arrivalTasks()
+	g.mining()
 	g.production()
 	g.growth()
 	g.refuel()
@@ -144,10 +145,16 @@ func (g *Game) tankerRefuel() {
 				continue
 			}
 			rs := g.FleetStats(r)
-			if rs.Tanker || rs.Ramscoop {
-				continue // tankers don't trade fuel back and forth
+			if rs.Ramscoop {
+				continue
 			}
-			give := math.Min(float64(rs.FuelCap)-r.Fuel, avail)
+			want := float64(rs.FuelCap) - r.Fuel
+			if rs.Tanker {
+				// Tankers don't trade loads back and forth, but a stranded one
+				// gets enough to make it home.
+				want = g.homeReserve(r, rs) + 5 - r.Fuel
+			}
+			give := math.Min(want, avail)
 			if give < 0.5 {
 				continue
 			}
@@ -201,6 +208,8 @@ func (g *Game) arrivalTasks() {
 		switch wp.Task {
 		case TaskColonize:
 			g.colonize(f, pl)
+		case TaskMine:
+			g.startMining(f, pl)
 		case TaskUnload:
 			if pl == nil {
 				owner.Message(fmt.Sprintf("%s cannot unload in deep space.", f.Name))
@@ -231,6 +240,10 @@ func (g *Game) colonize(f *Fleet, pl *Planet) {
 	}
 	if pl.Owner >= 0 {
 		owner.Message(fmt.Sprintf("%s cannot colonize %s: it is already inhabited.", f.Name, pl.Name))
+		return
+	}
+	if pl.Asteroid {
+		owner.Message(fmt.Sprintf("%s cannot colonize %s: asteroid fields can only be mined.", f.Name, pl.Name))
 		return
 	}
 	if f.Cargo.Colonists <= 0 {
@@ -781,4 +794,112 @@ func plural(n int) string {
 		return ""
 	}
 	return "s"
+}
+
+// ---- Ship mining ----
+
+// startMining begins (or resumes) harvesting at a body.
+func (g *Game) startMining(f *Fleet, pl *Planet) {
+	owner := g.Players[f.Owner]
+	switch {
+	case pl == nil:
+		owner.Message(fmt.Sprintf("%s has nothing to mine in deep space.", f.Name))
+	case g.FleetStats(f).Mining == 0:
+		owner.Message(fmt.Sprintf("%s has no mining equipment.", f.Name))
+	case pl.Owner == f.Owner:
+		owner.Message(fmt.Sprintf("%s cannot mine %s: our own worlds are worked by planetary mines.", f.Name, pl.Name))
+	case pl.Owner >= 0:
+		owner.Message(fmt.Sprintf("%s cannot mine %s: it is inhabited.", f.Name, pl.Name))
+	default:
+		if !f.Mining || f.MineSite != pl.ID {
+			owner.Message(fmt.Sprintf("%s began mining %s.", f.Name, pl.Name))
+		}
+		f.Mining, f.MineSite = true, pl.ID
+		return
+	}
+	f.Mining = false
+}
+
+// Crust stripped per point of concentration lost: asteroids run out quickly.
+const (
+	planetWear   = 40
+	asteroidWear = 10
+)
+
+// mining lets mining fleets holding position at their site harvest minerals.
+// When the hold is full they haul the load to the nearest friendly world and
+// come back.
+func (g *Game) mining() {
+	for _, f := range g.Fleets {
+		if !f.Mining || len(f.Waypoints) > 0 {
+			continue
+		}
+		owner := g.Players[f.Owner]
+		pl := g.Planet(f.MineSite)
+		if pl == nil || dist(f.X, f.Y, pl.X, pl.Y) > 0.01 {
+			f.Mining = false
+			continue
+		}
+		if pl.Owner >= 0 {
+			owner.Message(fmt.Sprintf("%s stopped mining: %s has been settled.", f.Name, pl.Name))
+			f.Mining = false
+			g.haulHome(f, false)
+			continue
+		}
+		fs := g.FleetStats(f)
+		yield := g.MiningYield(f, pl)
+		space := fs.CargoCap - f.Cargo.Total()
+		if total := yield.Total(); total > space && total > 0 {
+			for i := range yield {
+				yield[i] = yield[i] * space / total
+			}
+		}
+		if yield.Total() == 0 && space > 0 {
+			owner.Message(fmt.Sprintf("%s is exhausted; %s stopped mining.", pl.Name, f.Name))
+			f.Mining = false
+			g.haulHome(f, false)
+			continue
+		}
+		wear := planetWear
+		if pl.Asteroid {
+			wear = asteroidWear
+		}
+		for i, amt := range yield {
+			// Loose surface minerals first, then the crust.
+			loose := min(amt, pl.Surface[i])
+			pl.Surface[i] -= loose
+			pl.Dug[i] += amt - loose
+			for pl.Dug[i] >= wear && pl.Conc[i] > 1 {
+				pl.Conc[i]--
+				pl.Dug[i] -= wear
+			}
+			f.Cargo.Minerals[i] += amt
+		}
+		// Hold full (or too full for another turn's work): take it home.
+		if next := g.MiningYield(f, pl).Total(); fs.CargoCap-f.Cargo.Total() < max(1, next/2) {
+			g.haulHome(f, true)
+		}
+	}
+}
+
+// haulHome sends a fleet to unload at the nearest friendly world, and back to
+// its mining site if andReturn.
+func (g *Game) haulHome(f *Fleet, andReturn bool) {
+	if f.Cargo.Minerals.Total() == 0 {
+		return
+	}
+	var dock *Planet
+	for _, pl := range g.Planets {
+		if pl.Owner == f.Owner && (dock == nil || dist(f.X, f.Y, pl.X, pl.Y) < dist(f.X, f.Y, dock.X, dock.Y)) {
+			dock = pl
+		}
+	}
+	if dock == nil {
+		return
+	}
+	warp := g.FleetStats(f).IdealWarp
+	f.Waypoints = []Waypoint{{X: dock.X, Y: dock.Y, PlanetID: dock.ID, Warp: warp, Task: TaskUnload}}
+	if site := g.Planet(f.MineSite); andReturn && site != nil {
+		f.Waypoints = append(f.Waypoints, Waypoint{X: site.X, Y: site.Y, PlanetID: site.ID, Warp: warp, Task: TaskMine})
+	}
 }

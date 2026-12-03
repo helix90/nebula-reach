@@ -14,6 +14,7 @@ func (g *Game) runAI(p *Player, rng *rand.Rand) {
 	g.aiProduction(p)
 	g.aiFleets(p, rng)
 	g.aiTankers(p)
+	g.aiMiners(p)
 	p.Submitted = true
 }
 
@@ -192,6 +193,16 @@ func (g *Game) aiDesigns(p *Player) {
 		}
 		p.addDesign("AI Tanker", "tanker", tankEngine, tank, tank)
 	}
+	// Miner: best drills, a cargo pod and a fuel-free engine if it keeps pace.
+	drill := g.bestComponent(p, KindMining, func(a, b *Component) bool { return a.Mining > b.Mining })
+	hold := g.bestComponent(p, KindCargo, func(a, b *Component) bool { return a.Cargo > b.Cargo })
+	mn := p.designByName("AI Miner")
+	if drill != "" && hold != "" && (mn == nil || mn.Slots[0] != tankEngine || mn.Slots[1] != drill || mn.Slots[3] != hold) {
+		if mn != nil {
+			mn.Name = "AI Miner (old)"
+		}
+		p.addDesign("AI Miner", "miningbarge", tankEngine, drill, drill, hold)
+	}
 	// Scouts use the race's best scanner and engine.
 	scan := g.bestComponent(p, KindScanner, func(a, b *Component) bool { return a.Scan > b.Scan })
 	scoutEngine := engine
@@ -270,7 +281,7 @@ func (g *Game) aiColonyTargets(p *Player) []*Planet {
 	var out []*Planet
 	for _, pl := range g.Planets {
 		in := p.Intel[pl.ID]
-		if in == nil || in.Owner >= 0 {
+		if in == nil || in.Owner >= 0 || pl.Asteroid {
 			continue
 		}
 		if p.Habitability(in.Env) >= 15 {
@@ -284,6 +295,12 @@ func (g *Game) aiProduction(p *Player) {
 	scouts := g.aiCountShips(p, func(s DesignStats) bool { return s.Damage == 0 && !s.CanColonize && s.Cargo == 0 && !s.Tanker })
 	tankers := g.aiCountShips(p, func(s DesignStats) bool { return s.Tanker })
 	tanker := p.designByName("AI Tanker")
+	miner := p.designByName("AI Miner")
+	miners := g.aiCountShips(p, func(s DesignStats) bool { return s.Mining > 0 })
+	wantMiners := 0
+	if g.Turn > 8 {
+		wantMiners = min(4, (len(g.aiMineTargets(p))+1)/2)
+	}
 	// One tanker once the fleet goes to war, more as the empire spreads out,
 	// and another whenever a fleet is stranded.
 	wantTankers := 0
@@ -326,6 +343,9 @@ func (g *Game) aiProduction(p *Player) {
 			case colonizers < min(3, targets) && pl.Pop > 40000:
 				q = append(q, QueueItem{Kind: ItemShip, DesignID: colonizer.ID, Count: 1})
 				colonizers++
+			case miner != nil && miners < wantMiners:
+				q = append(q, QueueItem{Kind: ItemShip, DesignID: miner.ID, Count: 1})
+				miners++
 			case tanker != nil && tankers < wantTankers:
 				q = append(q, QueueItem{Kind: ItemShip, DesignID: tanker.ID, Count: 1})
 				tankers++
@@ -392,7 +412,7 @@ func (g *Game) aiFleets(p *Player, rng *rand.Rand) {
 				targeted[best.ID] = true
 				f.Waypoints = []Waypoint{{X: best.X, Y: best.Y, PlanetID: best.ID, Warp: fs.IdealWarp, Task: TaskColonize}}
 			}
-		case fs.Damage == 0 && fs.Scan > 15 && !fs.Tanker:
+		case fs.Damage == 0 && fs.Scan > 15 && !fs.Tanker && fs.Mining == 0:
 			var unknown []*Planet
 			for _, pl := range g.Planets {
 				if in := p.Intel[pl.ID]; (in == nil || g.Turn-in.Turn > 25) && g.aiCanReach(f, fs, pl.X, pl.Y, true) {
@@ -519,6 +539,66 @@ func (g *Game) aiNearestOwn(p *Player, x, y float64) *Planet {
 	return best
 }
 
+// aiMineTargets lists known asteroids and unclaimed worlds worth mining.
+func (g *Game) aiMineTargets(p *Player) []*Planet {
+	var out []*Planet
+	for _, pl := range g.Planets {
+		in := p.Intel[pl.ID]
+		if in == nil || in.Owner >= 0 {
+			continue
+		}
+		if in.Conc.Total() >= 150 || (pl.Asteroid && in.Conc.Total() >= 60) {
+			out = append(out, pl)
+		}
+	}
+	return out
+}
+
+// aiMiners sends idle mining fleets to the richest reachable site that no
+// other miner is working. The mining run then hauls loads home by itself.
+func (g *Game) aiMiners(p *Player) {
+	taken := map[int]bool{}
+	for _, f := range g.Fleets {
+		if f.Owner != p.ID {
+			continue
+		}
+		if f.Mining {
+			taken[f.MineSite] = true
+		}
+		for _, w := range f.Waypoints {
+			if w.Task == TaskMine {
+				taken[w.PlanetID] = true
+			}
+		}
+	}
+	targets := g.aiMineTargets(p)
+	for _, f := range g.Fleets {
+		if f.Owner != p.ID || f.Mining || len(f.Waypoints) > 0 {
+			continue
+		}
+		fs := g.FleetStats(f)
+		if fs.Mining == 0 || fs.Damage > 0 {
+			continue
+		}
+		if f.Cargo.Minerals.Total() > 0 {
+			g.haulHome(f, false)
+			continue
+		}
+		var reach []*Planet
+		for _, pl := range targets {
+			if g.aiCanReach(f, fs, pl.X, pl.Y, true) {
+				reach = append(reach, pl)
+			}
+		}
+		if best := g.aiNearest(f, reach, taken, func(pl *Planet) float64 {
+			return float64(p.Intel[pl.ID].Conc.Total()) / 2
+		}); best != nil {
+			taken[best.ID] = true
+			f.Waypoints = []Waypoint{{X: best.X, Y: best.Y, PlanetID: best.ID, Warp: fs.IdealWarp, Task: TaskMine}}
+		}
+	}
+}
+
 // aiIsTanker reports whether a fleet is made up only of support tankers.
 func (g *Game) aiIsTanker(fs FleetStats) bool {
 	return fs.Tanker && fs.Damage == 0 && !fs.CanColonize
@@ -544,7 +624,7 @@ func (g *Game) aiStranded(p *Player) []*Fleet {
 			continue
 		}
 		fs := g.FleetStats(f)
-		if fs.Ramscoop || fs.Ships == 0 || g.aiIsTanker(fs) {
+		if fs.Ramscoop || fs.Ships == 0 || (g.aiIsTanker(fs) && f.Fuel >= 1) {
 			continue
 		}
 		if pl := g.PlanetAt(f.X, f.Y); pl != nil && pl.Owner == p.ID {
@@ -590,7 +670,12 @@ func (g *Game) aiTankers(p *Player) {
 		for _, t := range idle {
 			ts := g.FleetStats(t)
 			d := dist(t.X, t.Y, f.X, f.Y)
-			if t.Fuel-ts.FuelUse[ts.IdealWarp]*d < 20 {
+			back := 0.0
+			if dock := g.aiNearestOwn(p, f.X, f.Y); dock != nil {
+				back = dist(f.X, f.Y, dock.X, dock.Y)
+			}
+			// Enough for the trip out and back, with fuel left to hand over.
+			if t.Fuel-ts.FuelUse[ts.IdealWarp]*(d+back) < 20 {
 				continue
 			}
 			if best == nil || d < bestD {
@@ -614,18 +699,15 @@ func (g *Game) aiTankers(p *Player) {
 		f.Waypoints = nil
 		g.Players[p.ID].Message(fmt.Sprintf("%s is heading out to refuel %s.", best.Name, f.Name))
 	}
-	// Idle tankers out in space go home to refill.
-	var home *Planet
-	for _, pl := range g.Planets {
-		if pl.Owner == p.ID && (home == nil || pl.Pop > home.Pop) {
-			home = pl
-		}
-	}
+	// Idle tankers out in space refill at the nearest friendly world (their
+	// reserve only covers that trip).
 	for _, t := range idle {
-		if pl := g.PlanetAt(t.X, t.Y); home == nil || (pl != nil && pl.Owner == p.ID) {
-			continue
+		if pl := g.PlanetAt(t.X, t.Y); (pl != nil && pl.Owner == p.ID) || enRoute(t) {
+			continue // home already, or waiting for another tanker
 		}
-		t.Waypoints = []Waypoint{{X: home.X, Y: home.Y, PlanetID: home.ID, Warp: g.FleetStats(t).IdealWarp}}
+		if dock := g.aiNearestOwn(p, t.X, t.Y); dock != nil {
+			t.Waypoints = []Waypoint{{X: dock.X, Y: dock.Y, PlanetID: dock.ID, Warp: g.FleetStats(t).IdealWarp}}
+		}
 	}
 }
 

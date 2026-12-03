@@ -219,11 +219,15 @@ func (g *Game) SetWaypoints(p *Player, fleetID int, wps []Waypoint) error {
 		if w.Warp < 1 || w.Warp > 10 {
 			w.Warp = g.FleetStats(f).IdealWarp
 		}
-		if w.Task != TaskNone && w.Task != TaskColonize && w.Task != TaskUnload {
+		if w.Task != TaskNone && w.Task != TaskColonize && w.Task != TaskUnload && w.Task != TaskMine {
 			return errors.New("invalid task")
 		}
 	}
 	f.Waypoints = wps
+	// New orders end any mining run (a mine waypoint starts a new one).
+	if len(wps) > 0 {
+		f.Mining = false
+	}
 	return nil
 }
 
