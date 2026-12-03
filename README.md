@@ -59,6 +59,15 @@ JavaScript client, and it runs on Fly.io.
     empty one drifts at warp 1.
   - The fleet panel shows the fuel each leg needs and flags legs it can't afford.
     The designer shows each design's burn rate and range.
+- **Fuel tankers.** The Fuel Tanker hull (500 mg tank plus two general slots) and
+  the Fuel Transfer Boom part (Propulsion 2, fits any hull) can refuel other fleets.
+  - Every empire starts with a Tanker design.
+  - At the end of each turn, a tanker tops up your other fleets at the same
+    location. It keeps enough fuel to get back to your nearest planet.
+  - The ⛽ Refuel / Take fuel buttons move fuel by hand, including the tanker's
+    reserve.
+  - Send a tanker along with a fleet on the same waypoints, or merge it in, to
+    extend the fleet's range. A ramscoop tanker spends none of its load on travel.
 - **Ramscoops.** A separate engine line at Propulsion 1, 4, 7, 11 and 16 burns no
   fuel at all, but each is one warp slower than the fueled drive of its tier. Ramscoop
   escorts add nothing to their fleet's fuel bill.

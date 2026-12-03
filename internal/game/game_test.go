@@ -464,3 +464,55 @@ func TestFuelAndRamscoops(t *testing.T) {
 		t.Errorf("empty fleet should drift at warp 1, moved to %v", empty.X)
 	}
 }
+
+func TestTankers(t *testing.T) {
+	g := newTestGame(t, 1, 0, "tiny")
+	p := g.Players[0]
+	tanker, warship := p.designByName("Tanker"), p.designByName("Picket")
+	if tanker == nil || !tanker.Stats().Tanker || warship.Stats().Tanker {
+		t.Fatal("expected a seeded tanker design")
+	}
+	var home *Planet
+	for _, pl := range g.Planets {
+		if pl.Owner == p.ID && pl.Homeworld {
+			home = pl
+		}
+	}
+	x, y := home.X+40, home.Y
+	tk := g.newFleet(p.ID, "Tanker", x, y)
+	tk.Stacks = []Stack{{tanker.ID, 1}}
+	tk.Fuel = float64(tanker.Stats().Fuel)
+	wf := g.newFleet(p.ID, "War", x, y)
+	wf.Stacks = []Stack{{warship.ID, 2}}
+	away := g.newFleet(p.ID, "Away", x+30, y)
+	away.Stacks = []Stack{{warship.ID, 1}}
+
+	g.refuel()
+	cap := float64(g.FleetStats(wf).FuelCap)
+	if wf.Fuel != cap || away.Fuel != 0 {
+		t.Fatalf("auto refuel: here %v/%v, away %v", wf.Fuel, cap, away.Fuel)
+	}
+	if want := float64(tanker.Stats().Fuel) - cap; math.Abs(tk.Fuel-want) > 0.01 {
+		t.Errorf("tanker fuel %v, want %v", tk.Fuel, want)
+	}
+
+	// The tanker keeps enough to get home on its own.
+	tk.Fuel = 5
+	wf.Fuel = 0
+	g.tankerRefuel()
+	if res := g.homeReserve(tk, g.FleetStats(tk)); wf.Fuel > math.Max(0, 5-res)+0.01 || tk.Fuel < math.Min(5, res)-0.01 {
+		t.Errorf("tanker gave away its reserve: tanker %v reserve %v, fleet %v", tk.Fuel, res, wf.Fuel)
+	}
+
+	// Manual transfers can drain it, but only between co-located fleets and from a tanker.
+	if err := g.TransferFuel(p, tk.ID, wf.ID, 0); err != nil || tk.Fuel != 0 || wf.Fuel != 5 {
+		t.Errorf("manual transfer: %v tanker %v fleet %v", err, tk.Fuel, wf.Fuel)
+	}
+	if err := g.TransferFuel(p, wf.ID, tk.ID, 1); err == nil {
+		t.Error("a warship should not be able to give fuel")
+	}
+	tk.Fuel = 100
+	if err := g.TransferFuel(p, tk.ID, away.ID, 0); err == nil {
+		t.Error("transfer to a distant fleet should fail")
+	}
+}

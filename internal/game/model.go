@@ -183,6 +183,7 @@ type DesignStats struct {
 	Ramscoop  bool    `json:"ramscoop"`  // every engine is a ramscoop
 	FuelPerLY float64 `json:"fuelPerLY"` // at the efficient warp
 	FuelRange float64 `json:"fuelRange"` // light-years on a full tank at the efficient warp (0 = unlimited)
+	Tanker    bool    `json:"tanker"`    // can refuel other fleets
 }
 
 func (d *Design) Stats() DesignStats {
@@ -195,6 +196,7 @@ func (d *Design) Stats() DesignStats {
 	s.Armor = h.Armor
 	s.Fuel = h.Fuel
 	s.Cargo = h.Cargo
+	s.Tanker = h.Refuel
 	s.Cost = BuildCost{h.Cost, h.Minerals}
 	minIdeal, minMax := 0, 0
 	bonus := 0.0
@@ -248,6 +250,7 @@ func (d *Design) Stats() DesignStats {
 			s.Targeting += c.Targeting
 		case KindFuel:
 			s.Fuel += c.Fuel
+			s.Tanker = s.Tanker || c.Refuel
 		case KindCargo:
 			s.Cargo += c.Cargo
 		case KindColony:
@@ -497,6 +500,7 @@ type FleetStats struct {
 	// FuelUse is fuel burned per light-year at each warp (index = warp).
 	FuelUse  [11]float64 `json:"fuelUse"`
 	Ramscoop bool        `json:"ramscoop"`
+	Tanker   bool        `json:"tanker"` // has ships that can refuel other fleets
 }
 
 func (g *Game) FleetStats(f *Fleet) FleetStats {
@@ -514,6 +518,7 @@ func (g *Game) FleetStats(f *Fleet) FleetStats {
 		fs.Ships += s.Count
 		fs.Mass += ds.Mass * s.Count
 		fs.FuelCap += ds.Fuel * s.Count
+		fs.Tanker = fs.Tanker || ds.Tanker
 		fs.CargoCap += ds.Cargo * s.Count
 		fs.Damage += ds.Damage * s.Count
 		fs.Armor += ds.Armor * s.Count

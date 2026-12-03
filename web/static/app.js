@@ -644,7 +644,8 @@ class GameUI {
     h += `<table class="kv">
       <tr><td>Speed</td><td>warp ${st.idealWarp} efficient, ${st.maxWarp} max</td></tr>
       <tr><td>Fuel</td><td>${st.ramscoop ? '<span class="good">Ramscoop: burns no fuel</span>' : `${fmt(f.fuel)} / ${fmt(st.fuelCap)} mg<div class="bar"><div style="width:${100 * f.fuel / Math.max(1, st.fuelCap)}%"></div></div>
-        <span class="muted" style="font-size:12px">${fuelRateStr(st, st.idealWarp)} at warp ${st.idealWarp} · range ${fuelRangeStr(f.fuel, st.fuelUse[st.idealWarp])}</span>`}</td></tr>
+        <span class="muted" style="font-size:12px">${fuelRateStr(st, st.idealWarp)} at warp ${st.idealWarp} · range ${fuelRangeStr(f.fuel, st.fuelUse[st.idealWarp])}</span>`}
+        ${st.tanker ? '<div class="muted" style="font-size:12px">⛽ Tanker: each turn it tops up your other fleets here, keeping enough fuel to get home.</div>' : ''}</td></tr>
       <tr><td>Cargo</td><td>${f.cargo.colonists} kT colonists (${fmt(f.cargo.colonists * 100)}), ${f.cargo.minerals.map((m, i) => `${m} ${catalog.minerals[i]}`).join(', ')} — ${f.cargo.colonists + f.cargo.minerals.reduce((a, b) => a + b, 0)}/${st.cargoCap} kT</td></tr>
       <tr><td>Combat</td><td>${st.damage} damage${st.range ? `, range ${st.range}` : ''} · ${fmt(st.armor)} armor · ${st.shield} shields · battle speed ${st.speed}</td></tr>
       <tr><td>Scanner</td><td>${st.scan} ly${st.canColonize ? ' · can colonize' : ''}</td></tr></table>`;
@@ -689,8 +690,20 @@ class GameUI {
     // Merge.
     const others = v.fleets.filter((o) => o.own && o.id !== f.id && Math.hypot(o.x - f.x, o.y - f.y) < 0.01);
     if (others.length) {
-      h += `<h4>Other fleets here</h4><table class="grid">${others.map((o) => `<tr><td>${esc(o.name)} (${o.ships})</td>
-        <td><button class="small" data-merge="${o.id}">Merge into this</button> <button class="small" data-select="${o.id}">Select</button></td></tr>`).join('')}</table>`;
+      // Tankers can pump fuel into (or out to) other fleets here.
+      const fuelBtn = (o) => {
+        const os = o.stats;
+        if (st.tanker && !os.ramscoop && o.fuel < os.fuelCap - 0.5 && f.fuel >= 0.5) {
+          return `<button class="small" data-givefuel="${o.id}" title="Pump fuel from ${esc(f.name)} into ${esc(o.name)}">⛽ Refuel (${fmt(Math.ceil(Math.min(os.fuelCap - o.fuel, f.fuel)))})</button> `;
+        }
+        if (os.tanker && !st.ramscoop && f.fuel < st.fuelCap - 0.5 && o.fuel >= 0.5) {
+          return `<button class="small" data-takefuel="${o.id}" title="Take fuel from ${esc(o.name)}">⛽ Take fuel (${fmt(Math.ceil(Math.min(st.fuelCap - f.fuel, o.fuel)))})</button> `;
+        }
+        return '';
+      };
+      h += `<h4>Other fleets here</h4><table class="grid">${others.map((o) => `<tr><td>${esc(o.name)} (${o.ships})${o.stats.tanker ? ' <span class="muted">tanker</span>' : ''}
+        <div class="muted" style="font-size:11px">${o.stats.ramscoop ? 'ramscoop' : `fuel ${fmt(o.fuel)} / ${fmt(o.stats.fuelCap)}`}</div></td>
+        <td>${fuelBtn(o)}<button class="small" data-merge="${o.id}">Merge into this</button> <button class="small" data-select="${o.id}">Select</button></td></tr>`).join('')}</table>`;
     }
     el.innerHTML = h;
     this.bindPlanetLinks(el);
@@ -714,6 +727,8 @@ class GameUI {
       const r = await this.act('POST', `/fleets/${f.id}/split`, { designId: +b.dataset.split, count: n });
       if (r) { this.sel = { type: 'fleet', id: r.fleetId }; this.renderPanel(); this.draw(); }
     }));
+    $$('[data-givefuel]', el).forEach((b) => (b.onclick = () => this.act('POST', `/fleets/${f.id}/refuel`, { target: +b.dataset.givefuel }, 'Fuel transferred')));
+    $$('[data-takefuel]', el).forEach((b) => (b.onclick = () => this.act('POST', `/fleets/${b.dataset.takefuel}/refuel`, { target: f.id }, 'Fuel transferred')));
     $$('[data-merge]', el).forEach((b) => (b.onclick = () => this.act('POST', `/fleets/${f.id}/merge`, { fromId: +b.dataset.merge })));
     $$('[data-select]', el).forEach((b) => (b.onclick = () => { this.sel = { type: 'fleet', id: +b.dataset.select }; this.renderPanel(); this.draw(); }));
     if ($('#t-load', el)) {
@@ -833,7 +848,7 @@ class GameUI {
     const hull = hullById(d.hull);
     let h = `<h3>Ship designs</h3><table class="grid"><tr><th>Name</th><th>Hull</th><th>Stats</th><th></th></tr>
       ${me.designs.map((x) => `<tr><td>${esc(x.name)}</td><td>${esc(hullById(x.hull).name)}</td>
-      <td class="muted" style="font-size:12px">W${x.stats.idealWarp}/${x.stats.maxWarp} · ${x.stats.damage} dmg${x.stats.range ? ' @' + x.stats.range : ''} · spd ${x.stats.speed} · ${x.stats.armor}+${x.stats.shield} hp${x.stats.engines ? (x.stats.ramscoop ? ' · ramscoop' : ` · ${x.stats.fuelRange} ly range`) : ''}${x.stats.cargo ? ' · ' + x.stats.cargo + ' kT' : ''}${x.stats.canColonize ? ' · colony' : ''}<br>${costStr(x.stats.cost)}</td>
+      <td class="muted" style="font-size:12px">W${x.stats.idealWarp}/${x.stats.maxWarp} · ${x.stats.damage} dmg${x.stats.range ? ' @' + x.stats.range : ''} · spd ${x.stats.speed} · ${x.stats.armor}+${x.stats.shield} hp${x.stats.engines ? (x.stats.ramscoop ? ' · ramscoop' : ` · ${x.stats.fuelRange} ly range`) : ''}${x.stats.tanker ? ` · tanker ${x.stats.fuel} mg` : ''}${x.stats.cargo ? ' · ' + x.stats.cargo + ' kT' : ''}${x.stats.canColonize ? ' · colony' : ''}<br>${costStr(x.stats.cost)}</td>
       <td><button class="small" data-copy="${x.id}" title="Copy into designer">Copy</button> <button class="small danger" data-del="${x.id}">✕</button></td></tr>`).join('')}</table>`;
     h += `<h4>Designer</h4><div class="form">
       <label>Name <input id="d-name" maxlength="40" value="${esc(d.name)}"></label>
@@ -871,7 +886,7 @@ class GameUI {
       const el = $('#d-stats');
       if (!el) return;
       el.innerHTML = `Warp ${s.idealWarp || '-'} efficient / ${s.maxWarp || '-'} max · Mass ${s.mass} kT<br>
-        ${!s.engines ? 'No engines' : s.ramscoop ? '<span class="good">Ramscoop: burns no fuel, unlimited range</span>' : `Fuel ${s.fuel} mg · burns ${s.fuelPerLY} mg/ly at warp ${s.idealWarp} (${s.fuelEff}% engine burn) · range ${s.fuelRange} ly`}<br>
+        ${!s.engines ? 'No engines' : s.ramscoop ? '<span class="good">Ramscoop: burns no fuel, unlimited range</span>' : `Fuel ${s.fuel} mg · burns ${s.fuelPerLY} mg/ly at warp ${s.idealWarp} (${s.fuelEff}% engine burn) · range ${s.fuelRange} ly`}${s.tanker ? ` · <span class="good">Tanker: can refuel other fleets (${s.fuel} mg)</span>` : ''}<br>
         Damage ${s.damage}${s.range ? ` (range ${s.minRange === s.range ? s.range : s.minRange + '–' + s.range})` : ''} · Battle speed ${s.speed} · Armor ${s.armor} · Shields ${s.shield}${s.regen ? ` (+${s.regen}/round)` : ''}${s.targeting ? ` · Targeting +${s.targeting}%` : ''} · Cargo ${s.cargo} kT · Scanner ${s.scan} ly${s.canColonize ? ' · Colonizer' : ''}<br>
         Cost: ${costStr(s.cost)}${r.error ? `<div class="error">${esc(r.error)}</div>` : ''}`;
     } catch { /* ignore */ }
@@ -931,7 +946,7 @@ function compSummary(c) {
     case 'armor': return `(${c.armor} armor, ${c.mass} kT)`;
     case 'scanner': return `(${c.scan} ly${c.targeting ? `, +${c.targeting}% targeting` : ''})`;
     case 'computer': return `(+${c.targeting}% missile accuracy)`;
-    case 'fuel': return `(+${c.fuel} fuel)`;
+    case 'fuel': return `(+${c.fuel} fuel${c.refuel ? ', refuels other fleets' : ''})`;
     case 'cargo': return `(${c.cargo} kT)`;
     case 'colony': return `(colonize, ${c.cargo} kT)`;
   }

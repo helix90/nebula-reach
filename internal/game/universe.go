@@ -239,6 +239,7 @@ func (g *Game) seedDesigns(p *Player) {
 	p.addDesign("Scout", "skiff", "ion", "optic")
 	p.addDesign("Colony Ship", "settler", "ion", "colony")
 	p.addDesign("Freighter", "hauler", "ion", "cargopod", "fueltank")
+	p.addDesign("Tanker", "tanker", "ion", "fueltank", "fueltank")
 	p.addDesign("Picket", "corvette", "ion", "pulse", "pulse", "steel")
 	if a := ArchetypeByID(p.Race.Archetype); a != nil && a.SigName != "" {
 		p.addDesign(a.SigName, a.SigHull, a.SigSlots...)

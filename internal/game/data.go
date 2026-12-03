@@ -91,6 +91,8 @@ type Hull struct {
 	Cost     int         `json:"cost"`
 	Minerals Minerals    `json:"minerals"`
 	Req      Requirement `json:"req"`
+	// Refuel hulls carry transfer rigs and can refuel other fleets.
+	Refuel bool `json:"refuel,omitempty"`
 }
 
 // Component kinds.
@@ -134,6 +136,8 @@ type Component struct {
 	BattleSpeed float64 `json:"battleSpeed,omitempty"` // engine bonus to tactical speed
 	// FuelEff is fuel burned relative to a baseline drive (percent, 0 = 100).
 	FuelEff int `json:"fuelEff,omitempty"`
+	// Refuel parts let any ship transfer fuel to other fleets.
+	Refuel bool `json:"refuel,omitempty"`
 	// Ramscoop engines gather interstellar hydrogen and burn no fuel.
 	Ramscoop  bool    `json:"ramscoop,omitempty"`
 	Damage    int     `json:"damage,omitempty"`
@@ -153,6 +157,7 @@ var Hulls = []Hull{
 	{ID: "skiff", Name: "Skiff", Slots: []string{SlotEngine, SlotGeneral}, Armor: 20, Mass: 8, Fuel: 60, Cost: 8, Minerals: Minerals{3, 1, 3}, Req: Requirement{FieldConstruction, 0}},
 	{ID: "settler", Name: "Settler Barge", Slots: []string{SlotEngine, SlotColony}, Armor: 20, Mass: 20, Fuel: 200, Cost: 15, Minerals: Minerals{10, 0, 8}, Req: Requirement{FieldConstruction, 0}},
 	{ID: "hauler", Name: "Hauler", Slots: []string{SlotEngine, SlotCargo, SlotGeneral}, Armor: 25, Mass: 25, Fuel: 130, Cargo: 70, Cost: 18, Minerals: Minerals{12, 0, 14}, Req: Requirement{FieldConstruction, 0}},
+	{ID: "tanker", Name: "Fuel Tanker", Slots: []string{SlotEngine, SlotGeneral, SlotGeneral}, Armor: 30, Mass: 22, Fuel: 500, Cost: 16, Minerals: Minerals{10, 0, 8}, Req: Requirement{FieldConstruction, 0}, Refuel: true},
 	{ID: "corvette", Name: "Corvette", Slots: []string{SlotEngine, SlotWeapon, SlotWeapon, SlotGeneral}, Armor: 50, Mass: 30, Fuel: 125, Cost: 25, Minerals: Minerals{12, 2, 10}, Req: Requirement{FieldConstruction, 0}},
 	{ID: "destroyer", Name: "Destroyer", Slots: []string{SlotEngine, SlotWeapon, SlotWeapon, SlotWeapon, SlotGeneral, SlotGeneral}, Armor: 180, Mass: 60, Fuel: 280, Cost: 45, Minerals: Minerals{25, 4, 10}, Req: Requirement{FieldConstruction, 3}},
 	{ID: "bulk_hauler", Name: "Bulk Hauler", Slots: []string{SlotEngine, SlotCargo, SlotCargo, SlotGeneral}, Armor: 60, Mass: 60, Fuel: 450, Cargo: 250, Cost: 40, Minerals: Minerals{25, 0, 20}, Req: Requirement{FieldConstruction, 5}},
@@ -236,6 +241,7 @@ var Components = []Component{
 	// ---- Utility ----
 	{ID: "fueltank", Name: "Fuel Cell", Kind: KindFuel, Mass: 3, Cost: 4, Minerals: Minerals{5, 0, 0}, Req: Requirement{FieldPropulsion, 0}, Fuel: 150},
 	{ID: "bigtank", Name: "Deep Tank", Kind: KindFuel, Parents: []string{"fueltank"}, Mass: 6, Cost: 10, Minerals: Minerals{8, 0, 2}, Req: Requirement{FieldPropulsion, 4}, Fuel: 450},
+	{ID: "fuelboom", Name: "Fuel Transfer Boom", Kind: KindFuel, Refuel: true, Mass: 5, Cost: 8, Minerals: Minerals{6, 1, 2}, Req: Requirement{FieldPropulsion, 2}, Fuel: 80},
 	{ID: "cargopod", Name: "Cargo Pod", Kind: KindCargo, Mass: 5, Cost: 5, Minerals: Minerals{5, 0, 2}, Req: Requirement{FieldConstruction, 0}, Cargo: 50},
 	{ID: "superpod", Name: "Compression Hold", Kind: KindCargo, Parents: []string{"cargopod"}, Mass: 7, Cost: 12, Minerals: Minerals{8, 0, 6}, Req: Requirement{FieldConstruction, 6}, Cargo: 120},
 	{ID: "colony", Name: "Colony Module", Kind: KindColony, Mass: 15, Cost: 10, Minerals: Minerals{8, 4, 8}, Req: Requirement{FieldBiotech, 0}, Cargo: 25},

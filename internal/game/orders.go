@@ -334,6 +334,39 @@ func (g *Game) MergeFleets(p *Player, intoID, fromID int) error {
 
 // Transfer moves cargo between a fleet and the planet it orbits. Positive
 // values load onto the fleet, negative values unload onto the planet.
+// TransferFuel moves fuel from a tanker fleet to another of the player's fleets
+// at the same location. An amount of zero or less fills the receiver.
+func (g *Game) TransferFuel(p *Player, fromID, toID int, amount float64) error {
+	from, err := g.ownFleet(p, fromID)
+	if err != nil {
+		return err
+	}
+	to, err := g.ownFleet(p, toID)
+	if err != nil {
+		return err
+	}
+	if from == to {
+		return errors.New("a fleet cannot refuel itself")
+	}
+	if dist(from.X, from.Y, to.X, to.Y) > 0.01 {
+		return errors.New("fleets must be at the same location")
+	}
+	if !g.FleetStats(from).Tanker {
+		return errors.New("only fleets with a tanker can give fuel")
+	}
+	space := float64(g.FleetStats(to).FuelCap) - to.Fuel
+	if amount <= 0 || amount > space {
+		amount = space
+	}
+	amount = min(amount, from.Fuel)
+	if amount < 0.01 {
+		return errors.New("nothing to transfer")
+	}
+	from.Fuel -= amount
+	to.Fuel += amount
+	return nil
+}
+
 func (g *Game) Transfer(p *Player, fleetID int, colonists int, minerals Minerals) error {
 	f, err := g.ownFleet(p, fleetID)
 	if err != nil {

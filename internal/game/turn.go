@@ -122,6 +122,66 @@ func (g *Game) refuel() {
 			f.Fuel = cap
 		}
 	}
+	g.tankerRefuel()
+}
+
+// tankerRefuel lets tanker fleets top up the owner's other fleets at the same
+// location. A tanker keeps enough fuel to get back to the nearest friendly
+// planet; give fuel beyond that with the manual refuel order.
+func (g *Game) tankerRefuel() {
+	for _, t := range g.Fleets {
+		ts := g.FleetStats(t)
+		if !ts.Tanker || t.Fuel <= 0 {
+			continue
+		}
+		avail := t.Fuel - g.homeReserve(t, ts)
+		if avail <= 0.5 {
+			continue
+		}
+		given, n := 0.0, 0
+		for _, r := range g.Fleets {
+			if r == t || r.Owner != t.Owner || dist(r.X, r.Y, t.X, t.Y) > 0.01 || avail <= 0.5 {
+				continue
+			}
+			rs := g.FleetStats(r)
+			if rs.Tanker || rs.Ramscoop {
+				continue // tankers don't trade fuel back and forth
+			}
+			give := math.Min(float64(rs.FuelCap)-r.Fuel, avail)
+			if give < 0.5 {
+				continue
+			}
+			r.Fuel += give
+			t.Fuel -= give
+			avail -= give
+			given += give
+			n++
+		}
+		if n > 0 {
+			g.Players[t.Owner].Message(fmt.Sprintf("%s refuelled %d fleet%s with %.0f mg of fuel (%.0f mg left).", t.Name, n, plural(n), given, t.Fuel))
+		}
+	}
+}
+
+// homeReserve is the fuel a fleet needs to reach its owner's nearest planet at
+// its efficient warp.
+func (g *Game) homeReserve(f *Fleet, fs FleetStats) float64 {
+	if fs.Ramscoop {
+		return 0
+	}
+	best := -1.0
+	for _, pl := range g.Planets {
+		if pl.Owner != f.Owner {
+			continue
+		}
+		if d := dist(f.X, f.Y, pl.X, pl.Y); best < 0 || d < best {
+			best = d
+		}
+	}
+	if best < 0 {
+		return 0
+	}
+	return fs.FuelUse[fs.IdealWarp] * best
 }
 
 // ---- Arrival tasks ----
@@ -714,4 +774,11 @@ func (g *Game) updateScores() {
 		}
 		p.Score = s
 	}
+}
+
+func plural(n int) string {
+	if n == 1 {
+		return ""
+	}
+	return "s"
 }

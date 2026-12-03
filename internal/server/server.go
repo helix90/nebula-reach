@@ -137,6 +137,17 @@ func (s *Server) routes() {
 		return c.g.Transfer(c.p, c.intParam("fid"), b.Colonists, b.Minerals)
 	}))
 
+	m.HandleFunc("POST /api/games/{id}/fleets/{fid}/refuel", s.player(false, func(c *ctx) error {
+		var b struct {
+			Target int     `json:"target"`
+			Amount float64 `json:"amount"`
+		}
+		if err := c.decode(&b); err != nil {
+			return err
+		}
+		return c.g.TransferFuel(c.p, c.intParam("fid"), b.Target, b.Amount)
+	}))
+
 	static := http.FileServerFS(s.static)
 	m.Handle("GET /", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/api/") {
