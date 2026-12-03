@@ -20,20 +20,24 @@ type Settings struct {
 }
 
 type Game struct {
-	ID           string    `json:"id"`
-	Name         string    `json:"name"`
-	Status       string    `json:"status"`
-	Turn         int       `json:"turn"`
-	Settings     Settings  `json:"settings"`
-	Width        float64   `json:"width"`
-	Height       float64   `json:"height"`
-	Players      []*Player `json:"players"`
-	Planets      []*Planet `json:"planets"`
-	Fleets       []*Fleet  `json:"fleets"`
-	NextFleetID  int       `json:"nextFleetId"`
-	Winner       int       `json:"winner"`
-	CreatedAt    time.Time `json:"createdAt"`
-	TurnDeadline time.Time `json:"turnDeadline"`
+	ID            string     `json:"id"`
+	Name          string     `json:"name"`
+	Status        string     `json:"status"`
+	Turn          int        `json:"turn"`
+	Settings      Settings   `json:"settings"`
+	Width         float64    `json:"width"`
+	Height        float64    `json:"height"`
+	Players       []*Player  `json:"players"`
+	Planets       []*Planet  `json:"planets"`
+	Fleets        []*Fleet   `json:"fleets"`
+	NextFleetID   int        `json:"nextFleetId"`
+	Winner        int        `json:"winner"`
+	CreatedAt     time.Time  `json:"createdAt"`
+	TurnDeadline  time.Time  `json:"turnDeadline"`
+	Stations      []*Station `json:"stations,omitempty"`
+	NextStationID int        `json:"nextStationId,omitempty"`
+	// Version is the save format, for upgrading older games.
+	Version int `json:"version,omitempty"`
 	// Battles fought during the most recent turn generation.
 	Battles []*BattleRecord `json:"battles,omitempty"`
 }
@@ -141,6 +145,7 @@ const (
 	TaskColonize = "colonize"
 	TaskUnload   = "unload"
 	TaskMine     = "mine"
+	TaskStation  = "station"
 )
 
 type Waypoint struct {
@@ -194,6 +199,7 @@ type DesignStats struct {
 	FuelRange float64 `json:"fuelRange"` // light-years on a full tank at the efficient warp (0 = unlimited)
 	Tanker    bool    `json:"tanker"`    // can refuel other fleets
 	Mining    int     `json:"mining"`    // kT per mineral per turn at 100% concentration
+	Station   bool    `json:"station"`   // can deploy as a mining station
 }
 
 func (d *Design) Stats() DesignStats {
@@ -265,6 +271,9 @@ func (d *Design) Stats() DesignStats {
 			s.Cargo += c.Cargo
 		case KindMining:
 			s.Mining += c.Mining
+		case KindStation:
+			s.Mining += c.Mining
+			s.Station = true
 		case KindColony:
 			s.Cargo += c.Cargo
 			s.CanColonize = true
@@ -377,6 +386,21 @@ func (g *Game) Migrate() bool {
 		}
 	}
 	if g.addMissingAsteroids() {
+		changed = true
+	}
+	if g.Version < 2 {
+		// Mining stations arrived in version 2.
+		if g.Status == StatusActive {
+			for _, p := range g.Players {
+				if !p.IsAI && p.designByName("Station Ship") == nil {
+					p.addDesign("Station Ship", "miningbarge", "ion", "stationkit", "mininglaser", "cargopod")
+				}
+				if !p.Eliminated {
+					p.Message("New: mining stations. A Station Ship can deploy a permanent mining station at an asteroid, an unclaimed world or one of our own planets.")
+				}
+			}
+		}
+		g.Version = CurrentVersion
 		changed = true
 	}
 	return changed
@@ -519,8 +543,9 @@ type FleetStats struct {
 	// FuelUse is fuel burned per light-year at each warp (index = warp).
 	FuelUse  [11]float64 `json:"fuelUse"`
 	Ramscoop bool        `json:"ramscoop"`
-	Tanker   bool        `json:"tanker"` // has ships that can refuel other fleets
-	Mining   int         `json:"mining"` // mining rate (kT per mineral per turn at 100%)
+	Tanker   bool        `json:"tanker"`  // has ships that can refuel other fleets
+	Mining   int         `json:"mining"`  // mining rate (kT per mineral per turn at 100%)
+	Station  bool        `json:"station"` // carries a station kit
 }
 
 func (g *Game) FleetStats(f *Fleet) FleetStats {
@@ -539,6 +564,7 @@ func (g *Game) FleetStats(f *Fleet) FleetStats {
 		fs.Mass += ds.Mass * s.Count
 		fs.FuelCap += ds.Fuel * s.Count
 		fs.Mining += ds.Mining * s.Count
+		fs.Station = fs.Station || ds.Station
 		fs.Tanker = fs.Tanker || ds.Tanker
 		fs.CargoCap += ds.Cargo * s.Count
 		fs.Damage += ds.Damage * s.Count
@@ -666,6 +692,48 @@ func (g *Game) MiningYield(f *Fleet, pl *Planet) Minerals {
 	rate := g.FleetStats(f).Mining
 	for i := range out {
 		out[i] = int(float64(rate*pl.Conc[i]) / 100 * owner.Race.MineMult)
+	}
+	return out
+}
+
+// CurrentVersion is the save format written by this build.
+const CurrentVersion = 2
+
+// Station is a permanent mining station orbiting a planet or asteroid field.
+type Station struct {
+	ID       int      `json:"id"`
+	Owner    int      `json:"owner"`
+	Name     string   `json:"name"`
+	PlanetID int      `json:"planetId"`
+	Mining   int      `json:"mining"` // kT per mineral per turn at 100% concentration
+	Cap      int      `json:"cap"`    // storage at remote sites
+	Stock    Minerals `json:"stock"`
+	Armor    int      `json:"armor"`
+	MaxArmor int      `json:"maxArmor"`
+	Scan     int      `json:"scan"`
+	Built    int      `json:"built"`
+}
+
+// StationAt returns the station orbiting a planet, if any.
+func (g *Game) StationAt(planetID int) *Station {
+	for _, s := range g.Stations {
+		if s.PlanetID == planetID {
+			return s
+		}
+	}
+	return nil
+}
+
+// StationYield is what a station extracts in one turn. Stations stop working
+// while another empire holds the world they orbit.
+func (g *Game) StationYield(s *Station) Minerals {
+	var out Minerals
+	pl, owner := g.Planet(s.PlanetID), g.Player(s.Owner)
+	if pl == nil || owner == nil || (pl.Owner >= 0 && pl.Owner != s.Owner) {
+		return out
+	}
+	for i := range out {
+		out[i] = int(float64(s.Mining*pl.Conc[i]) / 100 * owner.Race.MineMult)
 	}
 	return out
 }

@@ -104,6 +104,7 @@ const (
 	KindScanner  = "scanner"
 	KindFuel     = "fuel"
 	KindMining   = "mining"
+	KindStation  = "station"
 	KindCargo    = "cargo"
 	KindColony   = "colony"
 	KindComputer = "computer"
@@ -139,6 +140,8 @@ type Component struct {
 	FuelEff int `json:"fuelEff,omitempty"`
 	// Mining is kT of each mineral extracted per turn at 100% concentration.
 	Mining int `json:"mining,omitempty"`
+	// Station kits let a ship deploy as a permanent mining station.
+	Station bool `json:"station,omitempty"`
 	// Refuel parts let any ship transfer fuel to other fleets.
 	Refuel bool `json:"refuel,omitempty"`
 	// Ramscoop engines gather interstellar hydrogen and burn no fuel.
@@ -252,6 +255,7 @@ var Components = []Component{
 	{ID: "stripminer", Name: "Strip Miner", Kind: KindMining, Parents: []string{"mininglaser"}, Mass: 12, Cost: 14, Minerals: Minerals{8, 2, 3}, Req: Requirement{FieldConstruction, 4}, Mining: 12},
 	{ID: "coredrill", Name: "Deep Core Drill", Kind: KindMining, Parents: []string{"stripminer"}, Mass: 16, Cost: 28, Minerals: Minerals{12, 4, 6}, Req: Requirement{FieldConstruction, 8}, Mining: 25},
 	{ID: "gravharvester", Name: "Gravitic Harvester", Kind: KindMining, Parents: []string{"coredrill"}, Mass: 18, Cost: 50, Minerals: Minerals{14, 8, 12}, Req: Requirement{FieldConstruction, 13}, Mining: 45},
+	{ID: "stationkit", Name: "Mining Station Kit", Kind: KindStation, Station: true, Mass: 40, Cost: 35, Minerals: Minerals{25, 8, 12}, Req: Requirement{FieldConstruction, 0}, Mining: 10},
 	{ID: "cargopod", Name: "Cargo Pod", Kind: KindCargo, Mass: 5, Cost: 5, Minerals: Minerals{5, 0, 2}, Req: Requirement{FieldConstruction, 0}, Cargo: 50},
 	{ID: "superpod", Name: "Compression Hold", Kind: KindCargo, Parents: []string{"cargopod"}, Mass: 7, Cost: 12, Minerals: Minerals{8, 0, 6}, Req: Requirement{FieldConstruction, 6}, Cargo: 120},
 	{ID: "colony", Name: "Colony Module", Kind: KindColony, Mass: 15, Cost: 10, Minerals: Minerals{8, 4, 8}, Req: Requirement{FieldBiotech, 0}, Cargo: 25},

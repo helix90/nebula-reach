@@ -84,6 +84,23 @@ JavaScript client, and it runs on Fly.io.
   - The AI builds miners and works the richest sites within its reach.
   - Games started before asteroid fields existed get them automatically the next
     time the server loads them. Players also get the Miner design and a notice.
+- **Mining stations.** A ship carrying a Mining Station Kit (every empire starts with
+  a Station Ship design) can deploy a permanent station:
+  - Give it the **Build station** waypoint task, or click **🛰 Build station** on the
+    planet panel. It works at an asteroid, an unclaimed world or one of your own
+    planets. One ship is used up, and only one station may orbit each body.
+  - A station mines at twice its ship's drilling rate and wears the body down like
+    other mining.
+  - At your own worlds, the output goes straight onto the surface. Elsewhere it fills
+    the station's storage (300 kT plus twice the ship's cargo). Collect it with any
+    fleet that has a hold: use the **Mine / collect** task, which loops the
+    collect → haul → return run.
+  - Stations act as 30 ly scanner outposts. They stop working while another empire
+    holds their world.
+  - Armed enemies that win the space battle shoot at undefended stations. Damaged
+    stations repair 10% a turn when left alone.
+  - The Empire tab lists your stations.
+  - The AI deploys stations at rich sites and sends its miners to collect from them.
 - **Ramscoops.** A separate engine line at Propulsion 1, 4, 7, 11 and 16 burns no
   fuel at all, but each is one warp slower than the fueled drive of its tier. Ramscoop
   escorts add nothing to their fleet's fuel bill.

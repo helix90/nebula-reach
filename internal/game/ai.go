@@ -203,6 +203,16 @@ func (g *Game) aiDesigns(p *Player) {
 		}
 		p.addDesign("AI Miner", "miningbarge", tankEngine, drill, drill, hold)
 	}
+	// Station ship: a kit plus the best drill.
+	if kit := g.bestComponent(p, KindStation, func(a, b *Component) bool { return a.Mining > b.Mining }); kit != "" && drill != "" && hold != "" {
+		ss := p.designByName("AI Station Ship")
+		if ss == nil || ss.Slots[0] != tankEngine || ss.Slots[1] != kit || ss.Slots[2] != drill {
+			if ss != nil {
+				ss.Name = "AI Station Ship (old)"
+			}
+			p.addDesign("AI Station Ship", "miningbarge", tankEngine, kit, drill, hold)
+		}
+	}
 	// Scouts use the race's best scanner and engine.
 	scan := g.bestComponent(p, KindScanner, func(a, b *Component) bool { return a.Scan > b.Scan })
 	scoutEngine := engine
@@ -296,7 +306,18 @@ func (g *Game) aiProduction(p *Player) {
 	tankers := g.aiCountShips(p, func(s DesignStats) bool { return s.Tanker })
 	tanker := p.designByName("AI Tanker")
 	miner := p.designByName("AI Miner")
-	miners := g.aiCountShips(p, func(s DesignStats) bool { return s.Mining > 0 })
+	miners := g.aiCountShips(p, func(s DesignStats) bool { return s.Mining > 0 && !s.Station })
+	stationShip := p.designByName("AI Station Ship")
+	stations := g.aiCountShips(p, func(s DesignStats) bool { return s.Station })
+	for _, s := range g.Stations {
+		if s.Owner == p.ID {
+			stations++
+		}
+	}
+	wantStations := 0
+	if g.Turn > 20 {
+		wantStations = min(4, len(g.aiStationSites(p)), 1+g.Turn/40)
+	}
 	wantMiners := 0
 	if g.Turn > 8 {
 		wantMiners = min(4, (len(g.aiMineTargets(p))+1)/2)
@@ -343,6 +364,9 @@ func (g *Game) aiProduction(p *Player) {
 			case colonizers < min(3, targets) && pl.Pop > 40000:
 				q = append(q, QueueItem{Kind: ItemShip, DesignID: colonizer.ID, Count: 1})
 				colonizers++
+			case stationShip != nil && stations < wantStations && res >= 40:
+				q = append(q, QueueItem{Kind: ItemShip, DesignID: stationShip.ID, Count: 1})
+				stations++
 			case miner != nil && miners < wantMiners:
 				q = append(q, QueueItem{Kind: ItemShip, DesignID: miner.ID, Count: 1})
 				miners++
@@ -554,6 +578,48 @@ func (g *Game) aiMineTargets(p *Player) []*Planet {
 	return out
 }
 
+// aiStationSites lists mining targets without a station.
+func (g *Game) aiStationSites(p *Player) []*Planet {
+	var out []*Planet
+	for _, pl := range g.aiMineTargets(p) {
+		if g.StationAt(pl.ID) == nil {
+			out = append(out, pl)
+		}
+	}
+	return out
+}
+
+// aiDeployStation sends a station ship to the richest reachable free site.
+func (g *Game) aiDeployStation(p *Player, f *Fleet, fs FleetStats, taken map[int]bool) {
+	var reach []*Planet
+	for _, pl := range g.aiStationSites(p) {
+		if g.aiCanReach(f, fs, pl.X, pl.Y, false) && !g.aiStationPlanned(p, pl.ID) {
+			reach = append(reach, pl)
+		}
+	}
+	if best := g.aiNearest(f, reach, nil, func(pl *Planet) float64 {
+		return float64(p.Intel[pl.ID].Conc.Total())
+	}); best != nil {
+		f.Waypoints = []Waypoint{{X: best.X, Y: best.Y, PlanetID: best.ID, Warp: fs.IdealWarp, Task: TaskStation}}
+	}
+}
+
+// aiStationPlanned reports whether one of our fleets is already on its way to
+// build a station at a planet.
+func (g *Game) aiStationPlanned(p *Player, planetID int) bool {
+	for _, f := range g.Fleets {
+		if f.Owner != p.ID {
+			continue
+		}
+		for _, w := range f.Waypoints {
+			if w.Task == TaskStation && w.PlanetID == planetID {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // aiMiners sends idle mining fleets to the richest reachable site that no
 // other miner is working. The mining run then hauls loads home by itself.
 func (g *Game) aiMiners(p *Player) {
@@ -577,6 +643,10 @@ func (g *Game) aiMiners(p *Player) {
 			continue
 		}
 		fs := g.FleetStats(f)
+		if fs.Station {
+			g.aiDeployStation(p, f, fs, taken)
+			continue
+		}
 		if fs.Mining == 0 || fs.Damage > 0 {
 			continue
 		}
@@ -591,7 +661,11 @@ func (g *Game) aiMiners(p *Player) {
 			}
 		}
 		if best := g.aiNearest(f, reach, taken, func(pl *Planet) float64 {
-			return float64(p.Intel[pl.ID].Conc.Total()) / 2
+			v := float64(p.Intel[pl.ID].Conc.Total()) / 2
+			if g.ownStationAt(p.ID, pl) {
+				v += 150 // collect from our own station too
+			}
+			return v
 		}); best != nil {
 			taken[best.ID] = true
 			f.Waypoints = []Waypoint{{X: best.X, Y: best.Y, PlanetID: best.ID, Warp: fs.IdealWarp, Task: TaskMine}}

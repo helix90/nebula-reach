@@ -705,3 +705,88 @@ func TestMigrateAddsAsteroids(t *testing.T) {
 	// The game keeps running with them.
 	a.GenerateTurn()
 }
+
+func TestMiningStations(t *testing.T) {
+	g := newTestGame(t, 2, 0, "small")
+	p, enemy := g.Players[0], g.Players[1]
+	var home, rock *Planet
+	for _, pl := range g.Planets {
+		if pl.Owner == p.ID {
+			home = pl
+		}
+		if pl.Asteroid && rock == nil {
+			rock = pl
+		}
+	}
+	ship := p.designByName("Station Ship")
+	if ship == nil || !ship.Stats().Station {
+		t.Fatal("expected a Station Ship design")
+	}
+	deploy := func(pl *Planet) *Fleet {
+		f := g.newFleet(p.ID, "Builder", pl.X, pl.Y)
+		f.Stacks = []Stack{{ship.ID, 1}}
+		f.Waypoints = []Waypoint{{X: pl.X, Y: pl.Y, PlanetID: pl.ID, Warp: 5, Task: TaskStation}}
+		g.arrivalTasks()
+		return f
+	}
+
+	// A station at our own world drops its output straight onto the surface.
+	deploy(home)
+	hs := g.StationAt(home.ID)
+	if hs == nil || hs.Mining != ship.Stats().Mining*2 {
+		t.Fatalf("home station %+v", hs)
+	}
+	for _, f := range g.Fleets {
+		if f.Name == "Builder" {
+			t.Fatal("the station ship should be used up")
+		}
+	}
+	before, want := home.Surface, g.StationYield(hs)
+	g.stationMining()
+	if home.Surface != before.Add(want) || want.Total() == 0 {
+		t.Errorf("home surface %v, want %v + %v", home.Surface, before, want)
+	}
+
+	// Remote stations fill their storage; collectors empty it.
+	deploy(rock)
+	rs := g.StationAt(rock.ID)
+	if rs == nil {
+		t.Fatal("no asteroid station")
+	}
+	if f := deploy(rock); f.ShipCount() != 1 || len(g.Stations) != 2 {
+		t.Error("only one station may orbit a body")
+	}
+	for i := 0; i < 100; i++ {
+		g.stationMining()
+	}
+	if rs.Stock.Total() > rs.Cap || rs.Stock.Total() < rs.Cap-3 {
+		t.Errorf("station stock %v, cap %d", rs.Stock, rs.Cap)
+	}
+	freighter := p.designByName("Freighter")
+	c := g.newFleet(p.ID, "Collector", rock.X, rock.Y)
+	c.Stacks = []Stack{{freighter.ID, 1}}
+	c.Waypoints = []Waypoint{{X: rock.X, Y: rock.Y, PlanetID: rock.ID, Warp: 5, Task: TaskMine}}
+	g.arrivalTasks()
+	stock := rs.Stock.Total()
+	g.mining()
+	cs := g.FleetStats(c)
+	if !c.Mining || c.Cargo.Total() < cs.CargoCap-3 || rs.Stock.Total() >= stock || len(c.Waypoints) != 2 {
+		t.Errorf("collector cargo %v/%d, stock %d -> %d, orders %v", c.Cargo, cs.CargoCap, stock, rs.Stock.Total(), c.Waypoints)
+	}
+
+	// Stations are visible to their owner and act as scanners.
+	if v := g.ViewFor(p); len(v.Stations) != 2 || v.Stations[0].Stock == nil {
+		t.Errorf("own station views: %+v", v.Stations)
+	}
+
+	// Armed enemies wear a station down and destroy it.
+	gun := enemy.addDesign("Gun", "corvette", "ion", "pulse", "pulse", "steel")
+	raid := g.newFleet(enemy.ID, "Raid", rock.X, rock.Y)
+	raid.Stacks = []Stack{{gun.ID, 3}}
+	for i := 0; i < 50 && g.StationAt(rock.ID) != nil; i++ {
+		g.attackStations()
+	}
+	if g.StationAt(rock.ID) != nil || g.StationAt(home.ID) == nil {
+		t.Error("the raided station should be destroyed, the other kept")
+	}
+}

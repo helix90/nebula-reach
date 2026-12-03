@@ -35,7 +35,7 @@ func NewGame(id, name string, s Settings) *Game {
 	if s.Seed == 0 {
 		s.Seed = time.Now().UnixNano()
 	}
-	return &Game{ID: id, Name: name, Status: StatusLobby, Settings: s, Winner: -1, CreatedAt: time.Now()}
+	return &Game{ID: id, Name: name, Status: StatusLobby, Settings: s, Winner: -1, CreatedAt: time.Now(), Version: CurrentVersion}
 }
 
 // AddPlayer adds a player while the game is in its lobby.
@@ -242,6 +242,7 @@ func (g *Game) seedDesigns(p *Player) {
 	p.addDesign("Freighter", "hauler", "ion", "cargopod", "fueltank")
 	p.addDesign("Tanker", "tanker", "ion", "fueltank", "fueltank")
 	p.addDesign("Miner", "miningbarge", "ion", "mininglaser", "mininglaser", "cargopod")
+	p.addDesign("Station Ship", "miningbarge", "ion", "stationkit", "mininglaser", "cargopod")
 	p.addDesign("Picket", "corvette", "ion", "pulse", "pulse", "steel")
 	if a := ArchetypeByID(p.Race.Archetype); a != nil && a.SigName != "" {
 		p.addDesign(a.SigName, a.SigHull, a.SigSlots...)

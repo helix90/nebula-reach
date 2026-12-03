@@ -43,6 +43,7 @@ func (g *Game) GenerateTurn() {
 	g.moveFleets()
 	g.resolveCombat(rng)
 	g.bombPlanets()
+	g.attackStations()
 	g.arrivalTasks()
 	g.mining()
 	g.production()
@@ -210,6 +211,8 @@ func (g *Game) arrivalTasks() {
 			g.colonize(f, pl)
 		case TaskMine:
 			g.startMining(f, pl)
+		case TaskStation:
+			g.buildStation(f, pl)
 		case TaskUnload:
 			if pl == nil {
 				owner.Message(fmt.Sprintf("%s cannot unload in deep space.", f.Name))
@@ -689,6 +692,11 @@ func (g *Game) scanners(p *Player) [][3]float64 {
 			out = append(out, [3]float64{pl.X, pl.Y, g.PlanetScanRange(pl)})
 		}
 	}
+	for _, s := range g.Stations {
+		if pl := g.Planet(s.PlanetID); s.Owner == p.ID && pl != nil {
+			out = append(out, [3]float64{pl.X, pl.Y, float64(s.Scan)})
+		}
+	}
 	for _, f := range g.Fleets {
 		if f.Owner == p.ID {
 			out = append(out, [3]float64{f.X, f.Y, float64(g.FleetStats(f).Scan)})
@@ -804,8 +812,10 @@ func (g *Game) startMining(f *Fleet, pl *Planet) {
 	switch {
 	case pl == nil:
 		owner.Message(fmt.Sprintf("%s has nothing to mine in deep space.", f.Name))
-	case g.FleetStats(f).Mining == 0:
-		owner.Message(fmt.Sprintf("%s has no mining equipment.", f.Name))
+	case g.FleetStats(f).Mining == 0 && !g.ownStationAt(f.Owner, pl):
+		owner.Message(fmt.Sprintf("%s has no mining equipment (and we have no station at %s to collect from).", f.Name, pl.Name))
+	case g.FleetStats(f).CargoCap == 0:
+		owner.Message(fmt.Sprintf("%s has no cargo hold to carry minerals.", f.Name))
 	case pl.Owner == f.Owner:
 		owner.Message(fmt.Sprintf("%s cannot mine %s: our own worlds are worked by planetary mines.", f.Name, pl.Name))
 	case pl.Owner >= 0:
@@ -830,6 +840,7 @@ const (
 // When the hold is full they haul the load to the nearest friendly world and
 // come back.
 func (g *Game) mining() {
+	g.stationMining()
 	for _, f := range g.Fleets {
 		if !f.Mining || len(f.Waypoints) > 0 {
 			continue
@@ -847,14 +858,32 @@ func (g *Game) mining() {
 			continue
 		}
 		fs := g.FleetStats(f)
-		yield := g.MiningYield(f, pl)
 		space := fs.CargoCap - f.Cargo.Total()
+		// Collect from our station first.
+		st := g.StationAt(pl.ID)
+		if st != nil && st.Owner != f.Owner {
+			st = nil
+		}
+		if st != nil && space > 0 && st.Stock.Total() > 0 {
+			take := st.Stock
+			if total := take.Total(); total > space {
+				for i := range take {
+					take[i] = take[i] * space / total
+				}
+			}
+			for i := range take {
+				st.Stock[i] -= take[i]
+				f.Cargo.Minerals[i] += take[i]
+			}
+			space -= take.Total()
+		}
+		yield := g.MiningYield(f, pl)
 		if total := yield.Total(); total > space && total > 0 {
 			for i := range yield {
 				yield[i] = yield[i] * space / total
 			}
 		}
-		if yield.Total() == 0 && space > 0 {
+		if yield.Total() == 0 && space > 0 && st == nil {
 			owner.Message(fmt.Sprintf("%s is exhausted; %s stopped mining.", pl.Name, f.Name))
 			f.Mining = false
 			g.haulHome(f, false)
@@ -876,7 +905,11 @@ func (g *Game) mining() {
 			f.Cargo.Minerals[i] += amt
 		}
 		// Hold full (or too full for another turn's work): take it home.
-		if next := g.MiningYield(f, pl).Total(); fs.CargoCap-f.Cargo.Total() < max(1, next/2) {
+		next := g.MiningYield(f, pl).Total()
+		if st != nil {
+			next += g.StationYield(st).Total()
+		}
+		if fs.CargoCap-f.Cargo.Total() < max(1, next/2) {
 			g.haulHome(f, true)
 		}
 	}
@@ -902,4 +935,137 @@ func (g *Game) haulHome(f *Fleet, andReturn bool) {
 	if site := g.Planet(f.MineSite); andReturn && site != nil {
 		f.Waypoints = append(f.Waypoints, Waypoint{X: site.X, Y: site.Y, PlanetID: site.ID, Warp: warp, Task: TaskMine})
 	}
+}
+
+// ---- Mining stations ----
+
+func (g *Game) ownStationAt(owner int, pl *Planet) bool {
+	s := g.StationAt(pl.ID)
+	return s != nil && s.Owner == owner
+}
+
+// buildStation turns one station-kit ship in the fleet into a mining station.
+func (g *Game) buildStation(f *Fleet, pl *Planet) {
+	owner := g.Players[f.Owner]
+	if pl == nil {
+		owner.Message(fmt.Sprintf("%s cannot build a station in deep space: it needs a planet or asteroid field.", f.Name))
+		return
+	}
+	if pl.Owner >= 0 && pl.Owner != f.Owner {
+		owner.Message(fmt.Sprintf("%s cannot build a station at %s: another empire holds it.", f.Name, pl.Name))
+		return
+	}
+	if s := g.StationAt(pl.ID); s != nil {
+		owner.Message(fmt.Sprintf("%s cannot build at %s: %s already orbits there.", f.Name, pl.Name, s.Name))
+		return
+	}
+	for i, st := range f.Stacks {
+		d := owner.Design(st.DesignID)
+		if d == nil || st.Count <= 0 || !d.Stats().Station {
+			continue
+		}
+		ds := d.Stats()
+		g.NextStationID++
+		s := &Station{ID: g.NextStationID, Owner: f.Owner, Name: pl.Name + " Station", PlanetID: pl.ID,
+			Mining: ds.Mining * 2, Cap: 300 + ds.Cargo*2, Armor: 200 + ds.Armor, Scan: max(30, ds.Scan), Built: g.Turn}
+		s.MaxArmor = s.Armor
+		g.Stations = append(g.Stations, s)
+		f.Stacks[i].Count--
+		f.removeEmptyStacks()
+		if f.ShipCount() == 0 {
+			f.Mining = false
+		}
+		owner.Message(fmt.Sprintf("%s is operational, mining %d kT per mineral per turn at full concentration.", s.Name, s.Mining))
+		return
+	}
+	owner.Message(fmt.Sprintf("%s has no station kit to deploy.", f.Name))
+}
+
+// stationMining runs every station: output goes straight onto the surface of
+// our own worlds, and into the station's storage elsewhere.
+func (g *Game) stationMining() {
+	for _, s := range g.Stations {
+		pl := g.Planet(s.PlanetID)
+		yield := g.StationYield(s)
+		if pl == nil || yield.Total() == 0 {
+			continue
+		}
+		if pl.Owner != s.Owner {
+			space := s.Cap - s.Stock.Total()
+			if total := yield.Total(); total > space {
+				for i := range yield {
+					yield[i] = yield[i] * max(0, space) / total
+				}
+			}
+		}
+		wear := planetWear
+		if pl.Asteroid {
+			wear = asteroidWear
+		}
+		for i, amt := range yield {
+			pl.Dug[i] += amt
+			for pl.Dug[i] >= wear && pl.Conc[i] > 1 {
+				pl.Conc[i]--
+				pl.Dug[i] -= wear
+			}
+			if pl.Owner == s.Owner {
+				pl.Surface[i] += amt
+			} else {
+				s.Stock[i] += amt
+			}
+		}
+	}
+}
+
+// attackStations lets armed enemy fleets that survived combat shoot at
+// stations with no armed defenders left.
+func (g *Game) attackStations() {
+	var out []*Station
+	for _, s := range g.Stations {
+		pl := g.Planet(s.PlanetID)
+		if pl == nil {
+			continue
+		}
+		damage := map[int]int{}
+		defended := false
+		for _, f := range g.Fleets {
+			if dist(f.X, f.Y, pl.X, pl.Y) > 0.01 {
+				continue
+			}
+			d := g.FleetStats(f).Damage
+			if f.Owner == s.Owner && d > 0 {
+				defended = true
+			} else if f.Owner != s.Owner {
+				damage[f.Owner] += d
+			}
+		}
+		owner := g.Players[s.Owner]
+		destroyed := false
+		if !defended {
+			for att, dmg := range damage {
+				if dmg <= 0 || destroyed {
+					continue
+				}
+				a := g.Players[att]
+				s.Armor -= dmg
+				if s.Armor <= 0 {
+					destroyed = true
+					a.Message(fmt.Sprintf("Our ships destroyed the %s %s.", owner.Name, s.Name))
+					owner.Message(fmt.Sprintf("%s was destroyed by the %s.", s.Name, a.Name))
+				} else {
+					a.Message(fmt.Sprintf("Our ships attacked the %s %s (%d/%d armor left).", owner.Name, s.Name, s.Armor, s.MaxArmor))
+					owner.Message(fmt.Sprintf("%s is under attack by the %s: %d/%d armor left.", s.Name, a.Name, s.Armor, s.MaxArmor))
+				}
+			}
+		}
+		if destroyed {
+			continue
+		}
+		// Crews patch up damage between attacks.
+		if len(damage) == 0 || defended {
+			s.Armor = min(s.MaxArmor, s.Armor+s.MaxArmor/10)
+		}
+		out = append(out, s)
+	}
+	g.Stations = out
 }

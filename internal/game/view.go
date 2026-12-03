@@ -136,6 +136,24 @@ type GameView struct {
 	Planets      []PlanetView    `json:"planets,omitempty"`
 	Fleets       []FleetView     `json:"fleets,omitempty"`
 	Battles      []BattleRecord  `json:"battles,omitempty"`
+	Stations     []StationView   `json:"stations,omitempty"`
+}
+
+type StationView struct {
+	ID       int       `json:"id"`
+	Owner    int       `json:"owner"`
+	Name     string    `json:"name"`
+	PlanetID int       `json:"planetId"`
+	X        float64   `json:"x"`
+	Y        float64   `json:"y"`
+	Own      bool      `json:"own"`
+	Armor    int       `json:"armor"`
+	MaxArmor int       `json:"maxArmor"`
+	Mining   int       `json:"mining,omitempty"`
+	Cap      int       `json:"cap,omitempty"`
+	Scan     int       `json:"scan,omitempty"`
+	Stock    *Minerals `json:"stock,omitempty"`
+	Yield    *Minerals `json:"yield,omitempty"`
 }
 
 func (g *Game) Summary() []PlayerSummary {
@@ -241,6 +259,19 @@ func (g *Game) ViewFor(p *Player) GameView {
 	}
 
 	sc := g.scanners(p)
+	for _, s := range g.Stations {
+		pl := g.Planet(s.PlanetID)
+		own := s.Owner == p.ID
+		if pl == nil || (!own && !inRange(sc, pl.X, pl.Y)) {
+			continue
+		}
+		sv := StationView{ID: s.ID, Owner: s.Owner, Name: s.Name, PlanetID: s.PlanetID, X: pl.X, Y: pl.Y, Own: own, Armor: s.Armor, MaxArmor: s.MaxArmor}
+		if own {
+			stock, yield := s.Stock, g.StationYield(s)
+			sv.Mining, sv.Cap, sv.Scan, sv.Stock, sv.Yield = s.Mining, s.Cap, s.Scan, &stock, &yield
+		}
+		v.Stations = append(v.Stations, sv)
+	}
 	for _, f := range g.Fleets {
 		own := f.Owner == p.ID
 		if !own && !inRange(sc, f.X, f.Y) {
