@@ -42,14 +42,26 @@ JavaScript client, and it runs on Fly.io.
   Deflector ─┬─ Barrier ── Phase ─┬─ Aegis Lattice                   (strong / regenerating shields)
              └─ Reflex ── Flux ───┘
   Ion ─┬─ Fusion ── Antimatter ─┬─ Tachyon ── Fold                   (warp speed / battle agility)
-       └─ Vector Thrusters ─────┴─ Gimbal Drive
+       ├─ Vector Thrusters ─────┴─ Gimbal Drive
+       └─ Ion Ramscoop ── Fusion ── Antimatter ── Tachyon ── Fold Ramscoop   (no fuel, one warp slower)
   ```
 - **Ship design.** Fill hull slots with engines, weapons, shields, armor, scanners,
   targeting computers, fuel cells, cargo pods and colony modules. The designer shows
   range, battle speed, shield regeneration and targeting.
 - **Fleets.** Waypoints with per-leg warp speed (distance per turn = warp²) and tasks
-  (colonize, unload/invade). Fuel use rises sharply above an engine's efficient warp,
-  and fleets refuel at your own planets. Fleets can split, merge and transfer cargo.
+  (colonize, unload/invade). Fleets can split, merge and transfer cargo.
+- **Fuel.** Every hull carries a fuel tank, and Fuel Cells / Deep Tanks add more.
+  - Ships burn fuel in proportion to their mass and any cargo they haul. Burn rises
+    sharply above an engine's efficient warp.
+  - Better drives burn less: Fold Drives use half the fuel of Ion Drives, and Vector
+    Thrusters use more.
+  - Fleets refuel at your own planets. A fleet that runs low slows down, and an
+    empty one drifts at warp 1.
+  - The fleet panel shows the fuel each leg needs and flags legs it can't afford.
+    The designer shows each design's burn rate and range.
+- **Ramscoops.** A separate engine line at Propulsion 1, 4, 7, 11 and 16 burns no
+  fuel at all, but each is one warp slower than the fueled drive of its tier. Ramscoop
+  escorts add nothing to their fleet's fuel bill.
 - **Fog of war.** Planet details and enemy fleets are only visible inside scanner range.
 - **Tactical combat.** Battles are fought on a 2D battlefield over up to 16 rounds.
   Sides start about 10 units apart and close at their battle speed, which comes from

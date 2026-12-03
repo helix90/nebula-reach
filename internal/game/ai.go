@@ -37,6 +37,13 @@ var aiDoctrines = [][]string{
 	{"seeker", "siege", "swarm", "hellfire", "reflex", "flux", "battlecomp"},    // missileer
 }
 
+// Every doctrine also develops the first ramscoop for long-range scouting.
+func init() {
+	for i := range aiDoctrines {
+		aiDoctrines[i] = append(aiDoctrines[i], "ionscoop")
+	}
+}
+
 var aiKindPriority = map[string]float64{KindWeapon: 3, KindArmor: 2.5, KindShield: 2, KindEngine: 1.8,
 	KindComputer: 1.2, KindScanner: 0.8, KindCargo: 0.3, KindColony: 0.3, KindFuel: 0.1}
 
@@ -166,8 +173,14 @@ func (g *Game) aiDesigns(p *Player) {
 	}
 	// Scouts use the race's best scanner and engine.
 	scan := g.bestComponent(p, KindScanner, func(a, b *Component) bool { return a.Scan > b.Scan })
-	if sc := p.designByName("Scout"); sc != nil && (sc.Slots[0] != engine || sc.Slots[1] != scan) && !g.designInUse(p, sc.ID) {
-		sc.Slots = []string{engine, scan}
+	scoutEngine := engine
+	if scoop := g.bestComponent(p, KindEngine, func(a, b *Component) bool {
+		return a.Ramscoop && (!b.Ramscoop || a.IdealWarp > b.IdealWarp)
+	}); scoop != "" && ComponentByID(scoop).Ramscoop {
+		scoutEngine = scoop
+	}
+	if sc := p.designByName("Scout"); sc != nil && (sc.Slots[0] != scoutEngine || sc.Slots[1] != scan) && !g.designInUse(p, sc.ID) {
+		sc.Slots = []string{scoutEngine, scan}
 	}
 }
 

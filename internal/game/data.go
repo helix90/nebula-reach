@@ -132,17 +132,21 @@ type Component struct {
 	IdealWarp   int     `json:"idealWarp,omitempty"`
 	MaxWarp     int     `json:"maxWarp,omitempty"`
 	BattleSpeed float64 `json:"battleSpeed,omitempty"` // engine bonus to tactical speed
-	Damage      int     `json:"damage,omitempty"`
-	Range       float64 `json:"range,omitempty"`
-	Class       string  `json:"class,omitempty"`
-	Accuracy    int     `json:"accuracy,omitempty"` // percent, missiles only
-	Shield      int     `json:"shield,omitempty"`
-	Regen       int     `json:"regen,omitempty"` // percent of shield restored per round
-	Armor       int     `json:"armor,omitempty"`
-	Scan        int     `json:"scan,omitempty"`
-	Targeting   int     `json:"targeting,omitempty"` // accuracy bonus percent
-	Fuel        int     `json:"fuel,omitempty"`
-	Cargo       int     `json:"cargo,omitempty"`
+	// FuelEff is fuel burned relative to a baseline drive (percent, 0 = 100).
+	FuelEff int `json:"fuelEff,omitempty"`
+	// Ramscoop engines gather interstellar hydrogen and burn no fuel.
+	Ramscoop  bool    `json:"ramscoop,omitempty"`
+	Damage    int     `json:"damage,omitempty"`
+	Range     float64 `json:"range,omitempty"`
+	Class     string  `json:"class,omitempty"`
+	Accuracy  int     `json:"accuracy,omitempty"` // percent, missiles only
+	Shield    int     `json:"shield,omitempty"`
+	Regen     int     `json:"regen,omitempty"` // percent of shield restored per round
+	Armor     int     `json:"armor,omitempty"`
+	Scan      int     `json:"scan,omitempty"`
+	Targeting int     `json:"targeting,omitempty"` // accuracy bonus percent
+	Fuel      int     `json:"fuel,omitempty"`
+	Cargo     int     `json:"cargo,omitempty"`
 }
 
 var Hulls = []Hull{
@@ -162,13 +166,22 @@ var Components = []Component{
 	// ---- Engines (Propulsion) ----
 	// ion ─┬─ fusion ── antimatter ─┬─ tachyon ── fold
 	//      └─ vector ───────────────┴─ gimbal
-	{ID: "ion", Name: "Ion Thruster", Kind: KindEngine, Mass: 6, Cost: 5, Minerals: Minerals{3, 0, 1}, Req: Requirement{FieldPropulsion, 0}, IdealWarp: 5, MaxWarp: 7},
-	{ID: "fusion", Name: "Fusion Coil Drive", Kind: KindEngine, Parents: []string{"ion"}, Mass: 8, Cost: 10, Minerals: Minerals{5, 0, 2}, Req: Requirement{FieldPropulsion, 3}, IdealWarp: 6, MaxWarp: 8},
-	{ID: "vector", Name: "Vector Thrusters", Kind: KindEngine, Parents: []string{"ion"}, Mass: 9, Cost: 10, Minerals: Minerals{6, 0, 2}, Req: Requirement{FieldPropulsion, 3}, IdealWarp: 5, MaxWarp: 7, BattleSpeed: 1.5},
-	{ID: "antimatter", Name: "Antimatter Drive", Kind: KindEngine, Parents: []string{"fusion"}, Mass: 10, Cost: 18, Minerals: Minerals{8, 0, 4}, Req: Requirement{FieldPropulsion, 6}, IdealWarp: 7, MaxWarp: 9},
-	{ID: "gimbal", Name: "Gimbal Drive", Kind: KindEngine, Parents: []string{"vector", "antimatter"}, Mass: 11, Cost: 22, Minerals: Minerals{9, 1, 4}, Req: Requirement{FieldPropulsion, 8}, IdealWarp: 7, MaxWarp: 9, BattleSpeed: 2.5},
-	{ID: "tachyon", Name: "Tachyon Sail", Kind: KindEngine, Parents: []string{"antimatter"}, Mass: 10, Cost: 30, Minerals: Minerals{10, 2, 6}, Req: Requirement{FieldPropulsion, 10}, IdealWarp: 8, MaxWarp: 10},
-	{ID: "fold", Name: "Fold Drive", Kind: KindEngine, Parents: []string{"tachyon"}, Mass: 12, Cost: 50, Minerals: Minerals{12, 6, 10}, Req: Requirement{FieldPropulsion, 15}, IdealWarp: 10, MaxWarp: 10, BattleSpeed: 1},
+	{ID: "ion", Name: "Ion Thruster", Kind: KindEngine, Mass: 6, Cost: 5, Minerals: Minerals{3, 0, 1}, Req: Requirement{FieldPropulsion, 0}, IdealWarp: 5, MaxWarp: 7, FuelEff: 100},
+	{ID: "fusion", Name: "Fusion Coil Drive", Kind: KindEngine, Parents: []string{"ion"}, Mass: 8, Cost: 10, Minerals: Minerals{5, 0, 2}, Req: Requirement{FieldPropulsion, 3}, IdealWarp: 6, MaxWarp: 8, FuelEff: 85},
+	{ID: "vector", Name: "Vector Thrusters", Kind: KindEngine, Parents: []string{"ion"}, Mass: 9, Cost: 10, Minerals: Minerals{6, 0, 2}, Req: Requirement{FieldPropulsion, 3}, IdealWarp: 5, MaxWarp: 7, BattleSpeed: 1.5, FuelEff: 110},
+	{ID: "antimatter", Name: "Antimatter Drive", Kind: KindEngine, Parents: []string{"fusion"}, Mass: 10, Cost: 18, Minerals: Minerals{8, 0, 4}, Req: Requirement{FieldPropulsion, 6}, IdealWarp: 7, MaxWarp: 9, FuelEff: 70},
+	{ID: "gimbal", Name: "Gimbal Drive", Kind: KindEngine, Parents: []string{"vector", "antimatter"}, Mass: 11, Cost: 22, Minerals: Minerals{9, 1, 4}, Req: Requirement{FieldPropulsion, 8}, IdealWarp: 7, MaxWarp: 9, BattleSpeed: 2.5, FuelEff: 80},
+	{ID: "tachyon", Name: "Tachyon Sail", Kind: KindEngine, Parents: []string{"antimatter"}, Mass: 10, Cost: 30, Minerals: Minerals{10, 2, 6}, Req: Requirement{FieldPropulsion, 10}, IdealWarp: 8, MaxWarp: 10, FuelEff: 60},
+	{ID: "fold", Name: "Fold Drive", Kind: KindEngine, Parents: []string{"tachyon"}, Mass: 12, Cost: 50, Minerals: Minerals{12, 6, 10}, Req: Requirement{FieldPropulsion, 15}, IdealWarp: 10, MaxWarp: 10, BattleSpeed: 1, FuelEff: 50},
+
+	// Ramscoops: no fuel at all, but one warp slower than the fueled drive of
+	// the same tier.
+	// ion ── ionscoop ── fusionscoop ── antiscoop ── tachyscoop ── foldscoop
+	{ID: "ionscoop", Name: "Ion Ramscoop", Kind: KindEngine, Ramscoop: true, Parents: []string{"ion"}, Mass: 8, Cost: 8, Minerals: Minerals{4, 0, 2}, Req: Requirement{FieldPropulsion, 1}, IdealWarp: 4, MaxWarp: 6},
+	{ID: "fusionscoop", Name: "Fusion Ramscoop", Kind: KindEngine, Ramscoop: true, Parents: []string{"ionscoop"}, Mass: 10, Cost: 14, Minerals: Minerals{6, 0, 3}, Req: Requirement{FieldPropulsion, 4}, IdealWarp: 5, MaxWarp: 7},
+	{ID: "antiscoop", Name: "Antimatter Ramscoop", Kind: KindEngine, Ramscoop: true, Parents: []string{"fusionscoop"}, Mass: 12, Cost: 24, Minerals: Minerals{9, 0, 5}, Req: Requirement{FieldPropulsion, 7}, IdealWarp: 6, MaxWarp: 8},
+	{ID: "tachyscoop", Name: "Tachyon Ramscoop", Kind: KindEngine, Ramscoop: true, Parents: []string{"antiscoop"}, Mass: 12, Cost: 38, Minerals: Minerals{11, 2, 7}, Req: Requirement{FieldPropulsion, 11}, IdealWarp: 7, MaxWarp: 9},
+	{ID: "foldscoop", Name: "Fold Ramscoop", Kind: KindEngine, Ramscoop: true, Parents: []string{"tachyscoop"}, Mass: 14, Cost: 60, Minerals: Minerals{13, 6, 11}, Req: Requirement{FieldPropulsion, 16}, IdealWarp: 9, MaxWarp: 9, BattleSpeed: 1},
 
 	// ---- Weapons ----
 	// Beams:    pulse ─┬─ heavylaser ── plasma ── nova        (short range, hard hitting)
@@ -222,6 +235,7 @@ var Components = []Component{
 
 	// ---- Utility ----
 	{ID: "fueltank", Name: "Fuel Cell", Kind: KindFuel, Mass: 3, Cost: 4, Minerals: Minerals{5, 0, 0}, Req: Requirement{FieldPropulsion, 0}, Fuel: 150},
+	{ID: "bigtank", Name: "Deep Tank", Kind: KindFuel, Parents: []string{"fueltank"}, Mass: 6, Cost: 10, Minerals: Minerals{8, 0, 2}, Req: Requirement{FieldPropulsion, 4}, Fuel: 450},
 	{ID: "cargopod", Name: "Cargo Pod", Kind: KindCargo, Mass: 5, Cost: 5, Minerals: Minerals{5, 0, 2}, Req: Requirement{FieldConstruction, 0}, Cargo: 50},
 	{ID: "superpod", Name: "Compression Hold", Kind: KindCargo, Parents: []string{"cargopod"}, Mass: 7, Cost: 12, Minerals: Minerals{8, 0, 6}, Req: Requirement{FieldConstruction, 6}, Cargo: 120},
 	{ID: "colony", Name: "Colony Module", Kind: KindColony, Mass: 15, Cost: 10, Minerals: Minerals{8, 4, 8}, Req: Requirement{FieldBiotech, 0}, Cargo: 25},
@@ -233,7 +247,7 @@ var Components = []Component{
 	{ID: "forge", Name: "Forge Hammer", Kind: KindWeapon, Class: ClassKinetic, Race: "vhorr", Mass: 6, Cost: 7, Minerals: Minerals{6, 2, 0}, Req: Requirement{FieldWeapons, 0}, Damage: 16, Range: 2},
 	{ID: "lattice", Name: "Lattice Eye", Kind: KindScanner, Race: "lyrran", Mass: 2, Cost: 6, Minerals: Minerals{1, 1, 2}, Req: Requirement{FieldElectronics, 0}, Scan: 90, Targeting: 10},
 	{ID: "bedrock", Name: "Bedrock Plating", Kind: KindArmor, Race: "durmak", Mass: 10, Cost: 7, Minerals: Minerals{12, 0, 0}, Req: Requirement{FieldConstruction, 0}, Armor: 80},
-	{ID: "skimmer", Name: "Void Skimmer", Kind: KindEngine, Race: "nykesh", Mass: 6, Cost: 9, Minerals: Minerals{4, 0, 2}, Req: Requirement{FieldPropulsion, 0}, IdealWarp: 6, MaxWarp: 8, BattleSpeed: 1},
+	{ID: "skimmer", Name: "Void Skimmer", Kind: KindEngine, Race: "nykesh", Mass: 6, Cost: 9, Minerals: Minerals{4, 0, 2}, Req: Requirement{FieldPropulsion, 0}, IdealWarp: 6, MaxWarp: 8, BattleSpeed: 1, FuelEff: 90},
 }
 
 var hullByID = map[string]*Hull{}

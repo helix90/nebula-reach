@@ -87,13 +87,13 @@ func (g *Game) moveFleets() {
 		// Drop warp until we can afford the fuel for this turn's leg.
 		for warp > 1 {
 			leg := math.Min(d, float64(warp*warp))
-			if FuelPerLY(fs.Mass, warp, fs.IdealWarp)*leg <= f.Fuel+0.0001 {
+			if fs.FuelUse[warp]*leg <= f.Fuel+0.0001 {
 				break
 			}
 			warp--
 		}
 		leg := math.Min(d, float64(warp*warp))
-		f.Fuel -= FuelPerLY(fs.Mass, warp, fs.IdealWarp) * leg
+		f.Fuel -= fs.FuelUse[warp] * leg
 		if f.Fuel < 0 {
 			f.Fuel = 0
 		}
@@ -104,7 +104,11 @@ func (g *Game) moveFleets() {
 			f.Y += (wp.Y - f.Y) / d * leg
 		}
 		if warp < wp.Warp && wp.Warp > 0 {
-			g.Players[f.Owner].Message(fmt.Sprintf("%s is low on fuel and slowed to warp %d.", f.Name, warp))
+			msg := fmt.Sprintf("%s is low on fuel and slowed to warp %d.", f.Name, warp)
+			if warp == 1 {
+				msg = fmt.Sprintf("%s is out of fuel and drifting at warp 1. Refuel at one of our planets.", f.Name)
+			}
+			g.Players[f.Owner].Message(msg)
 		}
 	}
 }

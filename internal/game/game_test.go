@@ -410,3 +410,57 @@ func TestBattleRecording(t *testing.T) {
 		}
 	}
 }
+
+func TestFuelAndRamscoops(t *testing.T) {
+	g := newTestGame(t, 1, 0, "tiny")
+	p := g.Players[0]
+	for i := range p.Tech {
+		p.Tech[i] = 16
+	}
+	for _, c := range Components {
+		p.Unlocked[c.ID] = true
+	}
+	// Each ramscoop is one warp slower than the fueled drive of its tier.
+	for scoop, fueled := range map[string]string{"ionscoop": "ion", "fusionscoop": "fusion", "antiscoop": "antimatter", "tachyscoop": "tachyon", "foldscoop": "fold"} {
+		a, b := ComponentByID(scoop), ComponentByID(fueled)
+		if !a.Ramscoop || a.IdealWarp != b.IdealWarp-1 || a.Req.Level <= b.Req.Level {
+			t.Errorf("%s vs %s: ramscoop %v warp %d/%d level %d/%d", scoop, fueled, a.Ramscoop, a.IdealWarp, b.IdealWarp, a.Req.Level, b.Req.Level)
+		}
+	}
+	ion := p.addDesign("IonScout", "skiff", "ion", "optic")
+	fold := p.addDesign("FoldScout", "skiff", "fold", "optic")
+	scoop := p.addDesign("ScoopScout", "skiff", "ionscoop", "optic")
+	is, fsx, ss := ion.Stats(), fold.Stats(), scoop.Stats()
+	if is.Ramscoop || !ss.Ramscoop || ss.FuelPerLY != 0 || is.FuelPerLY <= 0 || is.FuelRange <= 0 {
+		t.Fatalf("design fuel stats: ion %+v scoop %+v", is, ss)
+	}
+	if fsx.FuelPerLY >= FuelPerLY(fsx.Mass, fsx.IdealWarp, fsx.IdealWarp) {
+		t.Errorf("efficient engine should burn less: %v", fsx.FuelPerLY)
+	}
+
+	launch := func(d *Design, fuel float64) *Fleet {
+		f := g.newFleet(p.ID, d.Name, 500, 500)
+		f.Stacks = []Stack{{d.ID, 1}}
+		f.Fuel = fuel
+		f.Waypoints = []Waypoint{{X: 900, Y: 500, PlanetID: -1, Warp: 4}}
+		return f
+	}
+	fs := launch(scoop, 0)
+	fi := launch(ion, float64(is.Fuel))
+	empty := launch(ion, 0)
+	mixed := launch(ion, float64(is.Fuel))
+	mixed.Stacks = append(mixed.Stacks, Stack{scoop.ID, 3})
+	if st := g.FleetStats(mixed); st.Ramscoop || st.FuelUse[4] != g.FleetStats(fi).FuelUse[4] {
+		t.Errorf("ramscoop escorts should add no fuel burn: %+v", st.FuelUse)
+	}
+	g.moveFleets()
+	if fs.X != 516 || fs.Fuel != 0 {
+		t.Errorf("ramscoop fleet moved to %v with fuel %v", fs.X, fs.Fuel)
+	}
+	if fi.X != 516 || fi.Fuel >= float64(is.Fuel) {
+		t.Errorf("fueled fleet moved to %v with fuel %v", fi.X, fi.Fuel)
+	}
+	if empty.X != 501 {
+		t.Errorf("empty fleet should drift at warp 1, moved to %v", empty.X)
+	}
+}

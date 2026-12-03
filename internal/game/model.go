@@ -178,6 +178,11 @@ type DesignStats struct {
 	Speed     float64 `json:"speed"`     // battle movement per round
 	Regen     int     `json:"regen"`     // shield points restored per round
 	Targeting int     `json:"targeting"` // accuracy bonus percent
+	// Fuel.
+	FuelEff   int     `json:"fuelEff"`   // percent of baseline burn
+	Ramscoop  bool    `json:"ramscoop"`  // every engine is a ramscoop
+	FuelPerLY float64 `json:"fuelPerLY"` // at the efficient warp
+	FuelRange float64 `json:"fuelRange"` // light-years on a full tank at the efficient warp (0 = unlimited)
 }
 
 func (d *Design) Stats() DesignStats {
@@ -193,6 +198,7 @@ func (d *Design) Stats() DesignStats {
 	s.Cost = BuildCost{h.Cost, h.Minerals}
 	minIdeal, minMax := 0, 0
 	bonus := 0.0
+	allScoop := true
 	for _, cid := range d.Slots {
 		c := ComponentByID(cid)
 		if c == nil {
@@ -211,6 +217,15 @@ func (d *Design) Stats() DesignStats {
 				minMax = c.MaxWarp
 			}
 			bonus += c.BattleSpeed
+			if !c.Ramscoop {
+				allScoop = false
+				eff := c.FuelEff
+				if eff == 0 {
+					eff = 100
+				}
+				// A design burns fuel at the rate of its thirstiest engine.
+				s.FuelEff = max(s.FuelEff, eff)
+			}
 		case KindWeapon:
 			s.Damage += c.Damage
 			if c.Range > s.Range {
@@ -241,6 +256,15 @@ func (d *Design) Stats() DesignStats {
 		}
 	}
 	s.IdealWarp, s.MaxWarp = minIdeal, minMax
+	if s.Engines > 0 && allScoop {
+		s.Ramscoop = true
+		s.FuelEff = 0
+	} else if s.Engines > 0 {
+		s.FuelPerLY = math.Round(FuelPerLY(s.Mass, s.IdealWarp, s.IdealWarp)*float64(s.FuelEff)) / 100
+		if s.FuelPerLY > 0 {
+			s.FuelRange = math.Round(float64(s.Fuel) / s.FuelPerLY)
+		}
+	}
 	if s.Engines > 0 {
 		// Faster drives and dedicated thrusters move quicker in battle; heavy
 		// ships per engine are sluggish.
@@ -470,6 +494,9 @@ type FleetStats struct {
 	CanColonize bool    `json:"canColonize"`
 	Range       float64 `json:"range"`
 	Speed       float64 `json:"speed"`
+	// FuelUse is fuel burned per light-year at each warp (index = warp).
+	FuelUse  [11]float64 `json:"fuelUse"`
+	Ramscoop bool        `json:"ramscoop"`
 }
 
 func (g *Game) FleetStats(f *Fleet) FleetStats {
@@ -512,7 +539,41 @@ func (g *Game) FleetStats(f *Fleet) FleetStats {
 	if owner.Tech[FieldElectronics] > 0 && fs.Scan > 15 {
 		fs.Scan += owner.Tech[FieldElectronics] * 3
 	}
+	fs.Ramscoop = fs.Ships > 0
+	for w := 0; w <= 10; w++ {
+		fs.FuelUse[w] = g.fleetFuel(f, owner, w, fs.IdealWarp)
+	}
+	for _, s := range f.Stacks {
+		if d := owner.Design(s.DesignID); d != nil && s.Count > 0 && !d.Stats().Ramscoop {
+			fs.Ramscoop = false
+		}
+	}
 	return fs
+}
+
+// fleetFuel returns the fuel a fleet burns per light-year at a given warp.
+// Ramscoop ships burn nothing; cargo is hauled by the fuel-burning ships.
+func (g *Game) fleetFuel(f *Fleet, owner *Player, warp, ideal int) float64 {
+	total, mass, effMass := 0.0, 0, 0
+	for _, s := range f.Stacks {
+		d := owner.Design(s.DesignID)
+		if d == nil || s.Count <= 0 {
+			continue
+		}
+		ds := d.Stats()
+		if ds.Ramscoop || ds.Engines == 0 {
+			continue
+		}
+		m := ds.Mass * s.Count
+		// Each ship burns according to its own drive's efficient warp.
+		total += FuelPerLY(m, warp, ds.IdealWarp) * float64(ds.FuelEff) / 100
+		mass += m
+		effMass += m * ds.FuelEff
+	}
+	if mass > 0 && f.Cargo.Total() > 0 {
+		total += FuelPerLY(f.Cargo.Total(), warp, ideal) * float64(effMass) / float64(mass) / 100
+	}
+	return math.Round(total*1000) / 1000
 }
 
 // FuelPerLY returns the fuel used per light-year at the given warp.

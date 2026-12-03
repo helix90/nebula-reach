@@ -643,27 +643,39 @@ class GameUI {
       <td>${f.ships > 1 ? `<button class="small" data-split="${s.designId}" data-max="${s.count}">Split</button>` : ''}</td></tr>`).join('')}</table>`;
     h += `<table class="kv">
       <tr><td>Speed</td><td>warp ${st.idealWarp} efficient, ${st.maxWarp} max</td></tr>
-      <tr><td>Fuel</td><td>${fmt(f.fuel)} / ${fmt(st.fuelCap)} mg<div class="bar"><div style="width:${100 * f.fuel / Math.max(1, st.fuelCap)}%"></div></div></td></tr>
+      <tr><td>Fuel</td><td>${st.ramscoop ? '<span class="good">Ramscoop: burns no fuel</span>' : `${fmt(f.fuel)} / ${fmt(st.fuelCap)} mg<div class="bar"><div style="width:${100 * f.fuel / Math.max(1, st.fuelCap)}%"></div></div>
+        <span class="muted" style="font-size:12px">${fuelRateStr(st, st.idealWarp)} at warp ${st.idealWarp} · range ${fuelRangeStr(f.fuel, st.fuelUse[st.idealWarp])}</span>`}</td></tr>
       <tr><td>Cargo</td><td>${f.cargo.colonists} kT colonists (${fmt(f.cargo.colonists * 100)}), ${f.cargo.minerals.map((m, i) => `${m} ${catalog.minerals[i]}`).join(', ')} — ${f.cargo.colonists + f.cargo.minerals.reduce((a, b) => a + b, 0)}/${st.cargoCap} kT</td></tr>
       <tr><td>Combat</td><td>${st.damage} damage${st.range ? `, range ${st.range}` : ''} · ${fmt(st.armor)} armor · ${st.shield} shields · battle speed ${st.speed}</td></tr>
       <tr><td>Scanner</td><td>${st.scan} ly${st.canColonize ? ' · can colonize' : ''}</td></tr></table>`;
 
     // Waypoints.
     h += `<h4>Orders</h4>`;
-    let px = f.x, py = f.y, total = 0;
+    let px = f.x, py = f.y, total = 0, fuel = f.fuel;
     const wps = f.waypoints || [];
     h += wps.length ? wps.map((w, i) => {
       const d = Math.hypot(w.x - px, w.y - py); px = w.x; py = w.y;
       total += Math.ceil(d / (w.warp * w.warp) || 0);
       const name = w.planetId >= 0 ? esc(this.planet(w.planetId).name) : `Space (${w.x.toFixed(0)}, ${w.y.toFixed(0)})`;
-      return `<div class="wp" data-i="${i}"><span class="grow">${i + 1}. ${name} <span class="muted">${d.toFixed(0)} ly · ~${total} turn${total === 1 ? '' : 's'}</span></span>
+      // Fuel needed for this leg; fleets refuel on reaching one of our planets.
+      let fuelStr = '';
+      if (!st.ramscoop) {
+        const need = (st.fuelUse[Math.min(w.warp, st.maxWarp)] || 0) * d;
+        fuel -= need;
+        fuelStr = fuel < -0.01 ? ` · <span class="bad" title="Not enough fuel: the fleet will slow down, down to warp 1 when empty">⛽ ${fmt(Math.ceil(need))} — short ${fmt(Math.ceil(-fuel))}</span>`
+          : ` · ⛽ ${fmt(Math.ceil(need))}`;
+        const wpPlanet = w.planetId >= 0 ? this.planet(w.planetId) : null;
+        if (wpPlanet && wpPlanet.owner === this.me.id) fuel = st.fuelCap;
+        else fuel = Math.max(fuel, 0);
+      }
+      return `<div class="wp" data-i="${i}"><span class="grow">${i + 1}. ${name} <span class="muted">${d.toFixed(0)} ly · ~${total} turn${total === 1 ? '' : 's'}${fuelStr}</span></span>
         <select data-act="warp">${Array.from({ length: st.maxWarp }, (_, k) => k + 1).map((k) => `<option ${k === w.warp ? 'selected' : ''} value="${k}">W${k}${k === st.idealWarp ? '*' : ''}</option>`).join('')}</select>
         <select data-act="task"><option value="">No task</option><option value="colonize" ${w.task === 'colonize' ? 'selected' : ''}>Colonize</option><option value="unload" ${w.task === 'unload' ? 'selected' : ''}>Unload / invade</option></select>
         <button class="small danger" data-act="del">✕</button></div>`;
     }).join('') : '<p class="muted">No orders: fleet holds position.</p>';
     h += `<div class="row"><button id="wp-mode" class="${this.wpMode ? 'primary' : ''}">${this.wpMode ? 'Done adding' : 'Add waypoints'}</button>
       ${wps.length ? '<button id="wp-clear">Clear</button>' : ''}</div>
-      <p class="muted" style="font-size:12px">Speed is warp² ly per turn. Above the efficient warp (*), fuel use climbs steeply. Fleets refuel at your planets.</p>`;
+      <p class="muted" style="font-size:12px">Speed is warp² ly per turn. ${st.ramscoop ? 'Ramscoop fleets never need fuel.' : 'Above the efficient warp (*), fuel use climbs steeply. Fleets refuel at your planets; an empty fleet drifts at warp 1.'}</p>`;
 
     // Cargo transfer at own planet.
     const pl = f.planetId >= 0 ? this.planet(f.planetId) : null;
@@ -821,7 +833,7 @@ class GameUI {
     const hull = hullById(d.hull);
     let h = `<h3>Ship designs</h3><table class="grid"><tr><th>Name</th><th>Hull</th><th>Stats</th><th></th></tr>
       ${me.designs.map((x) => `<tr><td>${esc(x.name)}</td><td>${esc(hullById(x.hull).name)}</td>
-      <td class="muted" style="font-size:12px">W${x.stats.idealWarp}/${x.stats.maxWarp} · ${x.stats.damage} dmg${x.stats.range ? ' @' + x.stats.range : ''} · spd ${x.stats.speed} · ${x.stats.armor}+${x.stats.shield} hp${x.stats.cargo ? ' · ' + x.stats.cargo + ' kT' : ''}${x.stats.canColonize ? ' · colony' : ''}<br>${costStr(x.stats.cost)}</td>
+      <td class="muted" style="font-size:12px">W${x.stats.idealWarp}/${x.stats.maxWarp} · ${x.stats.damage} dmg${x.stats.range ? ' @' + x.stats.range : ''} · spd ${x.stats.speed} · ${x.stats.armor}+${x.stats.shield} hp${x.stats.engines ? (x.stats.ramscoop ? ' · ramscoop' : ` · ${x.stats.fuelRange} ly range`) : ''}${x.stats.cargo ? ' · ' + x.stats.cargo + ' kT' : ''}${x.stats.canColonize ? ' · colony' : ''}<br>${costStr(x.stats.cost)}</td>
       <td><button class="small" data-copy="${x.id}" title="Copy into designer">Copy</button> <button class="small danger" data-del="${x.id}">✕</button></td></tr>`).join('')}</table>`;
     h += `<h4>Designer</h4><div class="form">
       <label>Name <input id="d-name" maxlength="40" value="${esc(d.name)}"></label>
@@ -858,7 +870,8 @@ class GameUI {
       const s = r.stats;
       const el = $('#d-stats');
       if (!el) return;
-      el.innerHTML = `Warp ${s.idealWarp || '-'} efficient / ${s.maxWarp || '-'} max · Mass ${s.mass} kT · Fuel ${s.fuel}<br>
+      el.innerHTML = `Warp ${s.idealWarp || '-'} efficient / ${s.maxWarp || '-'} max · Mass ${s.mass} kT<br>
+        ${!s.engines ? 'No engines' : s.ramscoop ? '<span class="good">Ramscoop: burns no fuel, unlimited range</span>' : `Fuel ${s.fuel} mg · burns ${s.fuelPerLY} mg/ly at warp ${s.idealWarp} (${s.fuelEff}% engine burn) · range ${s.fuelRange} ly`}<br>
         Damage ${s.damage}${s.range ? ` (range ${s.minRange === s.range ? s.range : s.minRange + '–' + s.range})` : ''} · Battle speed ${s.speed} · Armor ${s.armor} · Shields ${s.shield}${s.regen ? ` (+${s.regen}/round)` : ''}${s.targeting ? ` · Targeting +${s.targeting}%` : ''} · Cargo ${s.cargo} kT · Scanner ${s.scan} ly${s.canColonize ? ' · Colonizer' : ''}<br>
         Cost: ${costStr(s.cost)}${r.error ? `<div class="error">${esc(r.error)}</div>` : ''}`;
     } catch { /* ignore */ }
@@ -901,9 +914,18 @@ function slotAccepts(slot, kind) {
   return false;
 }
 
+function fuelRateStr(st, warp) {
+  const r = st.fuelUse[warp] || 0;
+  return `${r < 10 ? r.toFixed(2) : Math.round(r)} mg/ly`;
+}
+
+function fuelRangeStr(fuel, rate) {
+  return rate > 0 ? `${fmt(Math.floor(fuel / rate))} ly` : 'unlimited';
+}
+
 function compSummary(c) {
   switch (c.kind) {
-    case 'engine': return `(W${c.idealWarp}/${c.maxWarp}${c.battleSpeed ? `, +${c.battleSpeed} battle speed` : ''})`;
+    case 'engine': return `(W${c.idealWarp}/${c.maxWarp}${c.ramscoop ? ', no fuel' : `, ${c.fuelEff || 100}% fuel`}${c.battleSpeed ? `, +${c.battleSpeed} battle speed` : ''})`;
     case 'weapon': return `(${c.class} ${c.damage} dmg, range ${c.range}${c.accuracy ? `, ${c.accuracy}% acc` : ''})`;
     case 'shield': return `(${c.shield} shield${c.regen ? `, ${c.regen}% regen` : ''})`;
     case 'armor': return `(${c.armor} armor, ${c.mass} kT)`;
