@@ -172,3 +172,64 @@ func TestDesignValidation(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+func TestRaces(t *testing.T) {
+	for _, a := range Archetypes {
+		g := NewGame("r", "R", Settings{Size: "tiny", MaxPlayers: 2, Seed: 7})
+		p, _ := g.AddPlayer("P", a.ID, "tok", false)
+		other := "solari"
+		if a.ID == "solari" {
+			other = "vhorr"
+		}
+		q, _ := g.AddPlayer("Q", other, "tok2", false)
+		if err := g.Start(); err != nil {
+			t.Fatal(err)
+		}
+		c := ComponentByID(a.UniqueTech)
+		if c == nil || c.Race != a.ID {
+			t.Fatalf("%s: unique tech %q missing or not reserved", a.ID, a.UniqueTech)
+		}
+		if !p.CanUse(c) || q.CanUse(c) {
+			t.Errorf("%s: unique tech availability wrong", a.ID)
+		}
+		// The signature design must be valid for its own race.
+		sig := p.designByName(a.SigName)
+		if sig == nil {
+			t.Fatalf("%s: no signature design", a.ID)
+		}
+		d := *sig
+		d.Name = "copy"
+		if err := g.ValidateDesign(p, &d); err != nil {
+			t.Errorf("%s: signature design invalid: %v", a.ID, err)
+		}
+		// Another race may not build it.
+		if err := g.ValidateDesign(q, &d); err == nil {
+			t.Errorf("%s: other race could use the unique tech", a.ID)
+		}
+		for _, pl := range g.Planets {
+			if pl.Owner == p.ID && pl.Env != a.Ideal {
+				t.Errorf("%s: homeworld env %v != ideal %v", a.ID, pl.Env, a.Ideal)
+			}
+		}
+		// Some other worlds should be habitable.
+		hab := 0
+		for _, pl := range g.Planets {
+			if p.Habitability(pl.Env) > 0 {
+				hab++
+			}
+		}
+		if hab < 3 {
+			t.Errorf("%s: only %d habitable worlds", a.ID, hab)
+		}
+	}
+}
+
+func TestLegacyRaceGetsUniqueTech(t *testing.T) {
+	p := &Player{Race: Race{Archetype: "industrious", Tolerance: 22}}
+	if !p.CanUse(ComponentByID("forge")) {
+		t.Error("legacy industrious race should map to vhorr")
+	}
+	if tol := p.EffectiveTolerance(); tol != [NumEnv]int{22, 22, 22} {
+		t.Errorf("legacy tolerance fallback: %v", tol)
+	}
+}

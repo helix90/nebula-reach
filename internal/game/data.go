@@ -108,6 +108,7 @@ type Component struct {
 	Cost     int         `json:"cost"`
 	Minerals Minerals    `json:"minerals"`
 	Req      Requirement `json:"req"`
+	Race     string      `json:"race,omitempty"` // only this race may use it
 	// Kind specific values.
 	IdealWarp int `json:"idealWarp,omitempty"`
 	MaxWarp   int `json:"maxWarp,omitempty"`
@@ -165,6 +166,14 @@ var Components = []Component{
 	{ID: "fueltank", Name: "Fuel Cell", Kind: KindFuel, Mass: 3, Cost: 4, Minerals: Minerals{5, 0, 0}, Req: Requirement{FieldPropulsion, 0}, Fuel: 150},
 	{ID: "cargopod", Name: "Cargo Pod", Kind: KindCargo, Mass: 5, Cost: 5, Minerals: Minerals{5, 0, 2}, Req: Requirement{FieldConstruction, 0}, Cargo: 50},
 	{ID: "superpod", Name: "Compression Hold", Kind: KindCargo, Mass: 7, Cost: 12, Minerals: Minerals{8, 0, 6}, Req: Requirement{FieldConstruction, 6}, Cargo: 120},
+	// Race-unique components.
+	{ID: "harmonic", Name: "Harmonic Ward", Kind: KindShield, Race: "solari", Mass: 1, Cost: 6, Minerals: Minerals{1, 0, 3}, Req: Requirement{FieldEnergy, 0}, Shield: 30},
+	{ID: "tidecaller", Name: "Tidecaller Hold", Kind: KindCargo, Race: "thalassi", Mass: 5, Cost: 8, Minerals: Minerals{6, 0, 3}, Req: Requirement{FieldConstruction, 0}, Cargo: 90},
+	{ID: "brood", Name: "Brood Chamber", Kind: KindColony, Race: "ossuan", Mass: 15, Cost: 12, Minerals: Minerals{8, 4, 8}, Req: Requirement{FieldBiotech, 0}, Cargo: 50},
+	{ID: "forge", Name: "Forge Hammer", Kind: KindWeapon, Race: "vhorr", Mass: 6, Cost: 7, Minerals: Minerals{6, 2, 0}, Req: Requirement{FieldWeapons, 0}, Damage: 16},
+	{ID: "lattice", Name: "Lattice Eye", Kind: KindScanner, Race: "lyrran", Mass: 2, Cost: 6, Minerals: Minerals{1, 1, 2}, Req: Requirement{FieldElectronics, 0}, Scan: 90},
+	{ID: "bedrock", Name: "Bedrock Plating", Kind: KindArmor, Race: "durmak", Mass: 10, Cost: 7, Minerals: Minerals{12, 0, 0}, Req: Requirement{FieldConstruction, 0}, Armor: 80},
+	{ID: "skimmer", Name: "Void Skimmer", Kind: KindEngine, Race: "nykesh", Mass: 6, Cost: 9, Minerals: Minerals{4, 0, 2}, Req: Requirement{FieldPropulsion, 0}, IdealWarp: 6, MaxWarp: 8},
 	{ID: "colony", Name: "Colony Module", Kind: KindColony, Mass: 15, Cost: 10, Minerals: Minerals{8, 4, 8}, Req: Requirement{FieldBiotech, 0}, Cargo: 25},
 }
 
@@ -226,28 +235,75 @@ var InstallationCosts = map[string]BuildCost{
 
 const MaxDefenses = 100
 
-// Race archetypes chosen at game join.
+// Archetype is a playable race, chosen when creating or joining a game.
+// Each race has a fixed home environment, its own tolerance per axis, a trait
+// and one unique component that no other race can build.
 type Archetype struct {
-	ID           string  `json:"id"`
-	Name         string  `json:"name"`
-	Description  string  `json:"description"`
-	Tolerance    int     `json:"tolerance"`
-	Growth       float64 `json:"growth"`
-	ResourceMult float64 `json:"resourceMult"`
-	MiningMult   float64 `json:"miningMult"`
-	ResearchMult float64 `json:"researchMult"`
+	ID           string      `json:"id"`
+	Name         string      `json:"name"`
+	Description  string      `json:"description"`
+	Trait        string      `json:"trait"`
+	Ideal        [NumEnv]int `json:"ideal"`
+	Tolerances   [NumEnv]int `json:"tolerances"`
+	Growth       float64     `json:"growth"`
+	ResourceMult float64     `json:"resourceMult"`
+	MiningMult   float64     `json:"miningMult"`
+	ResearchMult float64     `json:"researchMult"`
+	UniqueTech   string      `json:"uniqueTech"` // component id
+	// Signature starting design that uses the unique component.
+	SigName  string   `json:"sigName"`
+	SigHull  string   `json:"sigHull"`
+	SigSlots []string `json:"sigSlots"`
 }
 
 var Archetypes = []Archetype{
-	{"balanced", "Balanced", "No weaknesses, no particular strengths.", 25, 0.15, 1, 1, 1},
-	{"adaptive", "Adaptive", "Tolerates a wide range of worlds but breeds slowly.", 35, 0.11, 1, 1, 1},
-	{"prolific", "Prolific", "Very fast population growth on a narrow band of worlds.", 18, 0.19, 1, 1, 1},
-	{"industrious", "Industrious", "Factories and workers produce 25% more resources.", 22, 0.13, 1.25, 1, 1},
-	{"scholarly", "Scholarly", "Research spending is 30% more effective.", 22, 0.13, 1, 1, 1.3},
-	{"excavators", "Excavators", "Mines extract 40% more minerals.", 22, 0.13, 1, 1.4, 1},
+	{ID: "solari", Name: "Solari", Trait: "Balanced",
+		Description: "Steady, adaptable settlers from a mild world. No weaknesses and no particular strengths.",
+		Ideal:       [NumEnv]int{50, 50, 50}, Tolerances: [NumEnv]int{25, 25, 25}, Growth: 0.15, ResourceMult: 1, MiningMult: 1, ResearchMult: 1,
+		UniqueTech: "harmonic", SigName: "Warden", SigHull: "corvette", SigSlots: []string{"ion", "pulse", "pulse", "harmonic"}},
+	{ID: "thalassi", Name: "Thalassi", Trait: "Adaptive",
+		Description: "Amphibious traders who can live almost anywhere, but breed slowly.",
+		Ideal:       [NumEnv]int{40, 60, 30}, Tolerances: [NumEnv]int{35, 32, 35}, Growth: 0.11, ResourceMult: 1, MiningMult: 1, ResearchMult: 1,
+		UniqueTech: "tidecaller", SigName: "Tide Freighter", SigHull: "hauler", SigSlots: []string{"ion", "tidecaller", "fueltank"}},
+	{ID: "ossuan", Name: "Ossuan Brood", Trait: "Prolific",
+		Description: "A radiation-loving hive that multiplies explosively on a narrow band of worlds.",
+		Ideal:       [NumEnv]int{60, 45, 78}, Tolerances: [NumEnv]int{21, 21, 19}, Growth: 0.19, ResourceMult: 1, MiningMult: 1, ResearchMult: 1,
+		UniqueTech: "brood", SigName: "Brood Ship", SigHull: "settler", SigSlots: []string{"ion", "brood"}},
+	{ID: "vhorr", Name: "Vhorr", Trait: "Industrious (+25% resources)",
+		Description: "Heavy-boned smiths from a hot, high-gravity forge world.",
+		Ideal:       [NumEnv]int{78, 82, 40}, Tolerances: [NumEnv]int{20, 16, 24}, Growth: 0.13, ResourceMult: 1.25, MiningMult: 1, ResearchMult: 1,
+		UniqueTech: "forge", SigName: "Hammer", SigHull: "corvette", SigSlots: []string{"ion", "forge", "forge", "steel"}},
+	{ID: "lyrran", Name: "Lyrran", Trait: "Scholarly (+30% research)",
+		Description: "Delicate, long-lived thinkers from a cold, low-gravity moon.",
+		Ideal:       [NumEnv]int{18, 25, 58}, Tolerances: [NumEnv]int{22, 22, 22}, Growth: 0.13, ResourceMult: 1, MiningMult: 1, ResearchMult: 1.3,
+		UniqueTech: "lattice", SigName: "Watcher", SigHull: "skiff", SigSlots: []string{"ion", "lattice"}},
+	{ID: "durmak", Name: "Durmak", Trait: "Excavators (+40% mining)",
+		Description: "Burrowing lithovores who strip-mine worlds with unnerving efficiency.",
+		Ideal:       [NumEnv]int{65, 72, 68}, Tolerances: [NumEnv]int{22, 20, 24}, Growth: 0.13, ResourceMult: 1, MiningMult: 1.4, ResearchMult: 1,
+		UniqueTech: "bedrock", SigName: "Bulwark", SigHull: "corvette", SigSlots: []string{"ion", "pulse", "pulse", "bedrock"}},
+	{ID: "nykesh", Name: "Ny'kesh", Trait: "Nomads (fast early engines)",
+		Description: "Void-born wanderers whose ancestral drives outpace anything their rivals can build.",
+		Ideal:       [NumEnv]int{30, 38, 72}, Tolerances: [NumEnv]int{26, 24, 22}, Growth: 0.14, ResourceMult: 1, MiningMult: 1, ResearchMult: 1,
+		UniqueTech: "skimmer", SigName: "Skimmer Scout", SigHull: "skiff", SigSlots: []string{"skimmer", "optic"}},
+}
+
+// Races from the original release are mapped onto the current set so that
+// games saved before races existed keep working and get a unique technology.
+var legacyRaceIDs = map[string]string{
+	"balanced": "solari", "adaptive": "thalassi", "prolific": "ossuan",
+	"industrious": "vhorr", "scholarly": "lyrran", "excavators": "durmak",
+}
+
+// CanonicalRaceID resolves legacy race ids.
+func CanonicalRaceID(id string) string {
+	if n, ok := legacyRaceIDs[id]; ok {
+		return n
+	}
+	return id
 }
 
 func ArchetypeByID(id string) *Archetype {
+	id = CanonicalRaceID(id)
 	for i := range Archetypes {
 		if Archetypes[i].ID == id {
 			return &Archetypes[i]

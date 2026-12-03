@@ -33,7 +33,7 @@ func (g *Game) bestComponent(p *Player, kind string, better func(a, b *Component
 	var best *Component
 	for i := range Components {
 		c := &Components[i]
-		if c.Kind == kind && p.HasTech(c.Req) && (best == nil || better(c, best)) {
+		if c.Kind == kind && p.CanUse(c) && (best == nil || better(c, best)) {
 			best = c
 		}
 	}
@@ -96,12 +96,18 @@ func (g *Game) aiDesigns(p *Player) {
 		p.addDesign("AI Warship", d.Hull, d.Slots...)
 	}
 	// Colony ship using the best engine.
+	pod := g.bestComponent(p, KindColony, func(a, b *Component) bool { return a.Cargo > b.Cargo })
 	col := p.designByName("AI Colonizer")
-	if col == nil || col.Slots[0] != engine {
+	if col == nil || col.Slots[0] != engine || col.Slots[1] != pod {
 		if col != nil {
 			col.Name = "AI Colonizer (old)"
 		}
-		p.addDesign("AI Colonizer", "settler", engine, "colony")
+		p.addDesign("AI Colonizer", "settler", engine, pod)
+	}
+	// Scouts use the race's best scanner and engine.
+	scan := g.bestComponent(p, KindScanner, func(a, b *Component) bool { return a.Scan > b.Scan })
+	if sc := p.designByName("Scout"); sc != nil && (sc.Slots[0] != engine || sc.Slots[1] != scan) && !g.designInUse(p, sc.ID) {
+		sc.Slots = []string{engine, scan}
 	}
 }
 

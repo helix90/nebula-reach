@@ -75,7 +75,8 @@ type SelfView struct {
 	ID          int            `json:"id"`
 	Name        string         `json:"name"`
 	Race        Race           `json:"race"`
-	Tolerance   int            `json:"tolerance"`
+	RaceID      string         `json:"raceId"`
+	Tolerance   [NumEnv]int    `json:"tolerance"`
 	Tech        [NumFields]int `json:"tech"`
 	Progress    [NumFields]int `json:"progress"`
 	NextCost    [NumFields]int `json:"nextCost"`
@@ -132,7 +133,7 @@ func (g *Game) Summary() []PlayerSummary {
 	out := make([]PlayerSummary, 0, len(g.Players))
 	for _, p := range g.Players {
 		out = append(out, PlayerSummary{ID: p.ID, Name: p.Name, Color: p.Color, IsAI: p.IsAI, IsHost: p.IsHost,
-			Archetype: p.Race.Archetype, Submitted: p.Submitted, Eliminated: p.Eliminated, Score: p.Score})
+			Archetype: CanonicalRaceID(p.Race.Archetype), Submitted: p.Submitted, Eliminated: p.Eliminated, Score: p.Score})
 	}
 	return out
 }
@@ -149,7 +150,7 @@ func (g *Game) ViewFor(p *Player) GameView {
 	if p == nil || g.Status == StatusLobby {
 		return v
 	}
-	me := &SelfView{ID: p.ID, Name: p.Name, Race: p.Race, Tolerance: p.EffectiveTolerance(), Tech: p.Tech,
+	me := &SelfView{ID: p.ID, Name: p.Name, Race: p.Race, RaceID: CanonicalRaceID(p.Race.Archetype), Tolerance: p.EffectiveTolerance(), Tech: p.Tech,
 		Progress: p.Progress, Researching: p.Researching, ResearchPct: p.ResearchPct,
 		Messages: p.Messages, Submitted: p.Submitted, Eliminated: p.Eliminated}
 	for i := 0; i < NumFields; i++ {

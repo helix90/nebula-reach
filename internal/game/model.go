@@ -37,14 +37,15 @@ type Game struct {
 }
 
 type Race struct {
-	Name      string      `json:"name"`
-	Archetype string      `json:"archetype"`
-	Ideal     [NumEnv]int `json:"ideal"`
-	Tolerance int         `json:"tolerance"`
-	Growth    float64     `json:"growth"`
-	ResMult   float64     `json:"resMult"`
-	MineMult  float64     `json:"mineMult"`
-	SciMult   float64     `json:"sciMult"`
+	Name       string      `json:"name"`
+	Archetype  string      `json:"archetype"`
+	Ideal      [NumEnv]int `json:"ideal"`
+	Tolerance  int         `json:"tolerance"` // legacy single tolerance
+	Tolerances [NumEnv]int `json:"tolerances"`
+	Growth     float64     `json:"growth"`
+	ResMult    float64     `json:"resMult"`
+	MineMult   float64     `json:"mineMult"`
+	SciMult    float64     `json:"sciMult"`
 }
 
 type PlanetIntel struct {
@@ -259,6 +260,12 @@ func (p *Player) Design(id int) *Design {
 
 func (p *Player) HasTech(r Requirement) bool { return p.Tech[r.Field] >= r.Level }
 
+// CanUse reports whether the player may build with a component: they need the
+// research, and race-unique parts are reserved for their race.
+func (p *Player) CanUse(c *Component) bool {
+	return p.HasTech(c.Req) && (c.Race == "" || c.Race == CanonicalRaceID(p.Race.Archetype))
+}
+
 // PlanetAt returns the planet at the fleet's exact location, if any.
 func (g *Game) PlanetAt(x, y float64) *Planet {
 	for _, p := range g.Planets {
@@ -275,18 +282,28 @@ func dist(x1, y1, x2, y2 float64) float64 {
 
 // ---- Habitability & economy ----
 
-// EffectiveTolerance grows with Biotech research.
-func (p *Player) EffectiveTolerance() int {
-	return p.Race.Tolerance + 2*p.Tech[FieldBiotech]
+// EffectiveTolerance is the half-width of the habitable band on each
+// environment axis. It grows with Biotech research.
+func (p *Player) EffectiveTolerance() [NumEnv]int {
+	var t [NumEnv]int
+	for i := range t {
+		base := p.Race.Tolerances[i]
+		if base <= 0 {
+			base = p.Race.Tolerance
+		}
+		t[i] = base + 2*p.Tech[FieldBiotech]
+	}
+	return t
 }
 
 // Habitability returns a value from -100 to 100 for how well a player's race
 // can live in the given environment.
 func (p *Player) Habitability(env [NumEnv]int) int {
-	tol := float64(p.EffectiveTolerance())
+	tols := p.EffectiveTolerance()
 	worst := 1.0
 	penalty := 0.0
 	for i := 0; i < NumEnv; i++ {
+		tol := float64(max(1, tols[i]))
 		d := math.Abs(float64(env[i] - p.Race.Ideal[i]))
 		if d > tol {
 			penalty += (d - tol) / tol

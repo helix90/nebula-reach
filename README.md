@@ -9,9 +9,22 @@ JavaScript client, and it runs on Fly.io.
 - **Simultaneous turns.** Everyone gives orders, then submits. The turn is generated
   once every human has submitted, or when the host forces it, or when an optional
   turn deadline passes.
-- **Species.** Six archetypes trade habitable range against growth, industry,
-  research or mining. Each empire gets a random ideal environment
-  (temperature / gravity / radiation). Biotech research widens it.
+- **Races.** Pick one of seven races from a dropdown. Each has fixed homeworld
+  conditions (temperature / gravity / radiation) with its own tolerance on each
+  axis, a trait, and one **unique technology** no other race can build:
+
+  | Race | Trait | Unique technology |
+  |------|-------|-------------------|
+  | Solari | Balanced | Harmonic Ward: a strong early shield |
+  | Thalassi | Adaptive: wide habitable range, slow growth | Tidecaller Hold: a 90 kT cargo pod |
+  | Ossuan Brood | Prolific: fast growth, narrow range | Brood Chamber: a colony module carrying 50 kT |
+  | Vhorr | Industrious: +25% resources | Forge Hammer: a heavy early weapon |
+  | Lyrran | Scholarly: +30% research | Lattice Eye: a 90 ly scanner |
+  | Durmak | Excavators: +40% mining | Bedrock Plating: heavy early armor |
+  | Ny'kesh | Nomads | Void Skimmer: a fast early engine |
+
+  Every empire starts with a signature ship design that uses its unique part, and is
+  guaranteed two livable worlds near home. Biotech research widens every race's range.
 - **Planets.** Colonists work factories (resources) and mines (three minerals:
   Ferrite, Silicor, Xenite). Each planet has a production queue: mines, factories,
   defenses, terraforming and ships. "Auto" items keep building up to the useful limit.

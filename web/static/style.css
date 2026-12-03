@@ -113,3 +113,6 @@ tr.clickable:hover { background: var(--panel2); }
   .main { flex-direction: column; }
   .side { width: 100%; max-width: none; height: 50vh; border-left: 0; border-top: 1px solid var(--line); }
 }
+.race-card { background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font-size: 13px; }
+.race-card p { margin: 0 0 6px; }
+.unique { color: var(--accent2); }

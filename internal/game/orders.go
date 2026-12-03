@@ -107,7 +107,10 @@ func (g *Game) ValidateDesign(p *Player, d *Design) error {
 		if !SlotAccepts(h.Slots[i], c.Kind) {
 			return fmt.Errorf("%s cannot go in a %s slot", c.Name, h.Slots[i])
 		}
-		if !p.HasTech(c.Req) {
+		if c.Race != "" && c.Race != CanonicalRaceID(p.Race.Archetype) {
+			return fmt.Errorf("%s is a technology unique to another race", c.Name)
+		}
+		if !p.CanUse(c) {
 			return fmt.Errorf("%s requires %s %d", c.Name, FieldNames[c.Req.Field], c.Req.Level)
 		}
 		if c.Kind == KindEngine {

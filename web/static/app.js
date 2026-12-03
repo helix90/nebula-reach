@@ -41,7 +41,20 @@ async function loadCatalog() {
 }
 const compById = (id) => catalog.components.find((c) => c.id === id);
 const hullById = (id) => catalog.hulls.find((h) => h.id === id);
-const archOptions = () => catalog.archetypes.map((a) => `<option value="${a.id}">${esc(a.name)}</option>`).join('');
+const archOptions = () => catalog.archetypes.map((a) => `<option value="${a.id}">${esc(a.name)} — ${esc(a.trait)}</option>`).join('');
+const raceById = (id) => catalog.archetypes.find((a) => a.id === id);
+const raceName = (id) => (raceById(id) ? raceById(id).name : id);
+// Detailed race card shown when choosing a race.
+function raceCard(id) {
+  const a = raceById(id);
+  if (!a) return '';
+  const u = compById(a.uniqueTech);
+  const env = catalog.envNames.map((n, i) => `<tr><td>${n}</td><td>${a.ideal[i]} ± ${a.tolerances[i]}</td>
+    <td style="width:45%"><div class="env-bar" style="margin:0"><div class="range" style="left:${Math.max(0, a.ideal[i] - a.tolerances[i])}%;width:${Math.min(100, a.ideal[i] + a.tolerances[i]) - Math.max(0, a.ideal[i] - a.tolerances[i])}%"></div></div></td></tr>`).join('');
+  return `<div class="race-card"><p>${esc(a.description)}</p>
+    <table class="kv"><tr><td>Trait</td><td>${esc(a.trait)}</td><td></td></tr><tr><td>Growth</td><td>${Math.round(a.growth * 100)}% / turn</td><td></td></tr>${env}</table>
+    ${u ? `<p><b class="unique">★ ${esc(u.name)}</b> <span class="muted">— unique ${esc(u.kind)} ${compSummary(u)}. Starts with the <i>${esc(a.sigName)}</i> design.</span></p>` : ''}</div>`;
+}
 const costStr = (c) => `${c.resources}R ${c.minerals.map((m, i) => `${m}${catalog.minerals[i][0]}`).join(' ')}`;
 
 // ---------- routing ----------
@@ -69,7 +82,7 @@ async function renderLobby() {
   const form = $('#create-form');
   const archSel = $('.arch-select', form);
   archSel.innerHTML = archOptions();
-  const showDesc = () => ($('.arch-desc', form).textContent = catalog.archetypes.find((a) => a.id === archSel.value).description);
+  const showDesc = () => ($('.arch-desc', form).innerHTML = raceCard(archSel.value));
   archSel.onchange = showDesc;
   showDesc();
   form.onsubmit = async (e) => {
@@ -103,8 +116,13 @@ async function renderLobby() {
 function showJoinForm(container, gameId) {
   container.innerHTML = `<form class="form" style="width:100%">
     <label>Your empire name <input name="playerName" required maxlength="32"></label>
-    <label>Species <select name="archetype">${archOptions()}</select></label>
+    <label>Race <select name="archetype">${archOptions()}</select></label>
+    <div class="arch-desc"></div>
     <button class="primary">Join game</button></form>`;
+  const sel = $('select[name=archetype]', container);
+  const show = () => ($('.arch-desc', container).innerHTML = raceCard(sel.value));
+  sel.onchange = show;
+  show();
   $('form', container).onsubmit = async (e) => {
     e.preventDefault();
     const body = Object.fromEntries(new FormData(e.target));
@@ -221,7 +239,7 @@ class GameUI {
       html += `<p>Waiting for players. Share this link: <br><code>${esc(location.href)}</code></p></header>
       <div class="card"><h2>Players (${v.players.length} joined, ${v.settings.maxPlayers} human seats, ${v.settings.numAI} AI to be added)</h2>
       <div class="list">${v.players.map((p) => `<div class="item"><span class="dot" style="background:${p.color};width:12px;height:12px;border-radius:50%"></span>
-      <div class="grow">${esc(p.name)} ${p.isHost ? '<span class="muted">(host)</span>' : ''}</div><span class="muted">${esc(p.archetype)}</span></div>`).join('')}</div>`;
+      <div class="grow">${esc(p.name)} ${p.isHost ? '<span class="muted">(host)</span>' : ''}</div><span class="muted">${esc(raceName(p.archetype))}</span></div>`).join('')}</div>`;
       if (isHost) html += `<p><button id="btn-start" class="primary">Start game</button> <button id="btn-del" class="danger">Delete game</button></p>`;
       else if (meP) html += `<p class="muted">Waiting for the host to start the game…</p>`;
       else if (v.players.filter((p) => !p.isAI).length < v.settings.maxPlayers) html += `<div id="join-here"></div>`;
@@ -508,7 +526,7 @@ class GameUI {
   envBars(p) {
     const me = this.me;
     return catalog.envNames.map((n, i) => {
-      const lo = Math.max(0, me.race.ideal[i] - me.tolerance), hi = Math.min(100, me.race.ideal[i] + me.tolerance);
+      const lo = Math.max(0, me.race.ideal[i] - me.tolerance[i]), hi = Math.min(100, me.race.ideal[i] + me.tolerance[i]);
       return `<div class="muted" style="font-size:12px">${n}: ${p.env[i]}</div>
         <div class="env-bar"><div class="range" style="left:${lo}%;width:${hi - lo}%"></div><div class="mark" style="left:calc(${p.env[i]}% - 1px)"></div></div>`;
     }).join('');
@@ -711,12 +729,14 @@ class GameUI {
     const mine = v.planets.filter((p) => p.owner === me.id);
     const fleets = v.fleets.filter((f) => f.own);
     const t = me.totals;
-    const a = catalog.archetypes.find((x) => x.id === me.race.archetype);
-    let h = `<h3>${esc(me.name)}</h3><div class="muted">${a ? esc(a.name) + ' species — ' + esc(a.description) : ''}</div>
+    const a = raceById(me.raceId);
+    const u = a && compById(a.uniqueTech);
+    let h = `<h3>${esc(me.name)}</h3><div class="muted">${a ? `<b>${esc(a.name)}</b> (${esc(a.trait)}) — ${esc(a.description)}` : ''}</div>
+      ${u ? `<div style="margin-top:4px"><b class="unique">★ ${esc(u.name)}</b> <span class="muted">unique ${esc(u.kind)} ${compSummary(u)}</span></div>` : ''}
       <table class="kv" style="margin-top:8px"><tr><td>Population</td><td>${fmt(t.pop)}</td></tr><tr><td>Resources</td><td>${fmt(t.resources)}/turn (${fmt(t.research)} to research)</td></tr>
       <tr><td>Minerals on planets</td><td>${t.minerals.map((m, i) => `${fmt(m)} ${catalog.minerals[i]}`).join(', ')}</td></tr>
       <tr><td>Growth rate</td><td>${Math.round(me.race.growth * 100)}% / turn</td></tr>
-      <tr><td>Ideal environment</td><td>${me.race.ideal.join(' / ')} ± ${me.tolerance}</td></tr></table>`;
+      ${catalog.envNames.map((n, i) => `<tr><td>Ideal ${n.toLowerCase()}</td><td>${me.race.ideal[i]} ± ${me.tolerance[i]}</td></tr>`).join('')}</table>`;
     h += `<h4>Planets (${mine.length})</h4><table class="grid"><tr><th>Name</th><th>Pop</th><th>Res</th><th>Hab</th></tr>
       ${mine.sort((x, y) => y.pop - x.pop).map((p) => `<tr class="clickable" data-planet="${p.id}"><td>${esc(p.name)}</td><td>${fmt(p.pop)}</td><td>${p.resources}</td><td>${p.hab}%</td></tr>`).join('')}</table>`;
     h += `<h4>Fleets (${fleets.length})</h4><table class="grid"><tr><th>Name</th><th>Ships</th><th>Location</th></tr>
@@ -736,7 +756,7 @@ class GameUI {
       <p class="muted" style="font-size:12px">About ${fmt(me.totals.research)} points per turn${me.race.sciMult !== 1 ? ` (×${me.race.sciMult} species bonus)` : ''}, plus unspent production.</p>
       <table class="grid"><tr><th></th><th>Field</th><th>Level</th><th>Progress</th></tr>`;
     catalog.fields.forEach((name, i) => {
-      const unlocks = [...catalog.components.filter((c) => c.req.field === i && c.req.level === me.tech[i] + 1).map((c) => c.name),
+      const unlocks = [...catalog.components.filter((c) => c.req.field === i && c.req.level === me.tech[i] + 1 && (!c.race || c.race === me.raceId)).map((c) => c.name),
         ...catalog.hulls.filter((x) => x.req.field === i && x.req.level === me.tech[i] + 1).map((x) => x.name + ' hull')];
       h += `<tr><td><input type="radio" name="field" value="${i}" ${me.researching === i ? 'checked' : ''}></td><td>${name}
         ${unlocks.length ? `<div class="muted" style="font-size:11px">Next: ${esc(unlocks.join(', '))}</div>` : ''}</td><td>${me.tech[i]}</td>
@@ -753,6 +773,7 @@ class GameUI {
   panelDesigns(el) {
     const me = this.me;
     const has = (req) => me.tech[req.field] >= req.level;
+    const usable = (c) => has(c.req) && (!c.race || c.race === me.raceId);
     if (!this.designDraft) this.designDraft = { name: '', hull: 'corvette', slots: hullById('corvette').slots.map(() => '') };
     const d = this.designDraft;
     const hull = hullById(d.hull);
@@ -764,9 +785,9 @@ class GameUI {
       <label>Name <input id="d-name" maxlength="40" value="${esc(d.name)}"></label>
       <label>Hull <select id="d-hull">${catalog.hulls.map((x) => `<option value="${x.id}" ${x.id === d.hull ? 'selected' : ''} ${has(x.req) ? '' : 'disabled'}>${esc(x.name)}${has(x.req) ? '' : ` (needs ${catalog.fields[x.req.field]} ${x.req.level})`}</option>`).join('')}</select></label>
       <div>${hull.slots.map((cat, i) => {
-        const opts = catalog.components.filter((c) => slotAccepts(cat, c.kind) && has(c.req));
+        const opts = catalog.components.filter((c) => slotAccepts(cat, c.kind) && usable(c));
         return `<div class="slot"><span class="cat">${cat}</span><select data-slot="${i}"><option value="">— empty —</option>
-          ${opts.map((c) => `<option value="${c.id}" ${d.slots[i] === c.id ? 'selected' : ''}>${esc(c.name)} ${compSummary(c)}</option>`).join('')}</select></div>`;
+          ${opts.map((c) => `<option value="${c.id}" ${d.slots[i] === c.id ? 'selected' : ''}>${c.race ? '★ ' : ''}${esc(c.name)} ${compSummary(c)}</option>`).join('')}</select></div>`;
       }).join('')}</div>
       <div id="d-stats" class="muted"></div>
       <button id="d-save" class="primary">Save design</button></div>`;
@@ -808,9 +829,9 @@ class GameUI {
 
   panelScores(el) {
     const ps = [...this.view.players].sort((a, b) => b.score - a.score);
-    el.innerHTML = `<h3>Scores</h3><table class="grid"><tr><th>Empire</th><th>Species</th><th>Score</th><th>Status</th></tr>
+    el.innerHTML = `<h3>Scores</h3><table class="grid"><tr><th>Empire</th><th>Race</th><th>Score</th><th>Status</th></tr>
       ${ps.map((p) => `<tr><td><span class="dot" style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${p.color}"></span> ${esc(p.name)}${p.isAI ? ' 🤖' : ''}</td>
-      <td>${esc(p.archetype)}</td><td>${p.score}</td><td>${p.eliminated ? '<span class="bad">eliminated</span>' : p.isAI ? 'AI' : p.submitted ? 'submitted' : 'thinking'}</td></tr>`).join('')}</table>
+      <td>${esc(raceName(p.archetype))}</td><td>${p.score}</td><td>${p.eliminated ? '<span class="bad">eliminated</span>' : p.isAI ? 'AI' : p.submitted ? 'submitted' : 'thinking'}</td></tr>`).join('')}</table>
       <p class="muted" style="font-size:12px">Eliminate every rival empire to win. Score counts planets, population, production, ships and technology.</p>`;
   }
 }

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"math/rand"
+	"sort"
 	"time"
 )
 
@@ -55,7 +56,7 @@ func (g *Game) AddPlayer(name, archetype, token string, ai bool) (*Player, error
 	id := len(g.Players)
 	p := &Player{
 		ID: id, Name: name, Token: token, IsAI: ai, Color: PlayerColors[id%len(PlayerColors)],
-		Race: Race{Name: name, Archetype: a.ID, Tolerance: a.Tolerance, Growth: a.Growth,
+		Race: Race{Name: name, Archetype: a.ID, Ideal: a.Ideal, Tolerances: a.Tolerances, Tolerance: a.Tolerances[0], Growth: a.Growth,
 			ResMult: a.ResourceMult, MineMult: a.MiningMult, SciMult: a.ResearchMult},
 		ResearchPct: 25, Researching: FieldPropulsion, Intel: map[int]*PlanetIntel{},
 	}
@@ -82,7 +83,21 @@ func (g *Game) Start() error {
 	}
 	rng := rand.New(rand.NewSource(g.Settings.Seed))
 	for i := 0; i < g.Settings.NumAI && len(g.Players) < 8; i++ {
+		// Prefer races nobody has picked yet.
+		taken := map[string]bool{}
+		for _, p := range g.Players {
+			taken[p.Race.Archetype] = true
+		}
+		var free []string
+		for _, a := range Archetypes {
+			if !taken[a.ID] {
+				free = append(free, a.ID)
+			}
+		}
 		arch := Archetypes[rng.Intn(len(Archetypes))].ID
+		if len(free) > 0 {
+			arch = free[rng.Intn(len(free))]
+		}
 		if _, err := g.AddPlayer(aiNames[i%len(aiNames)], arch, "", true); err != nil {
 			return err
 		}
@@ -166,9 +181,6 @@ func (g *Game) Start() error {
 
 	for i, pl := range g.Players {
 		hw := homes[i]
-		for e := 0; e < NumEnv; e++ {
-			pl.Race.Ideal[e] = 20 + rng.Intn(61)
-		}
 		hw.Env = pl.Race.Ideal
 		hw.Owner = pl.ID
 		hw.Homeworld = true
@@ -197,6 +209,7 @@ func (g *Game) Start() error {
 		hw.Pop -= f.Cargo.Colonists * 100
 		pl.Message(fmt.Sprintf("Welcome, %s! Your homeworld %s awaits your orders.", pl.Name, hw.Name))
 	}
+	g.seedNearbyWorlds(rng)
 	g.Status = StatusActive
 	g.Turn = 1
 	g.updateIntel()
@@ -226,6 +239,9 @@ func (g *Game) seedDesigns(p *Player) {
 	p.addDesign("Colony Ship", "settler", "ion", "colony")
 	p.addDesign("Freighter", "hauler", "ion", "cargopod", "fueltank")
 	p.addDesign("Picket", "corvette", "ion", "pulse", "pulse", "steel")
+	if a := ArchetypeByID(p.Race.Archetype); a != nil && a.SigName != "" {
+		p.addDesign(a.SigName, a.SigHull, a.SigSlots...)
+	}
 }
 
 func (g *Game) resetDeadline() {
@@ -233,5 +249,54 @@ func (g *Game) resetDeadline() {
 		g.TurnDeadline = time.Now().Add(time.Duration(g.Settings.TurnHours) * time.Hour)
 	} else {
 		g.TurnDeadline = time.Time{}
+	}
+}
+
+// seedNearbyWorlds makes sure each empire has at least two livable worlds
+// close to home, so specialist races are not crippled by an unlucky map.
+func (g *Game) seedNearbyWorlds(rng *rand.Rand) {
+	reserved := map[int]bool{}
+	for _, p := range g.Players {
+		var hw *Planet
+		for _, pl := range g.Planets {
+			if pl.Owner == p.ID {
+				hw = pl
+			}
+		}
+		if hw == nil {
+			continue
+		}
+		var near []*Planet
+		for _, pl := range g.Planets {
+			if pl.Owner < 0 && !reserved[pl.ID] {
+				near = append(near, pl)
+			}
+		}
+		sort.Slice(near, func(i, j int) bool {
+			return dist(hw.X, hw.Y, near[i].X, near[i].Y) < dist(hw.X, hw.Y, near[j].X, near[j].Y)
+		})
+		need := 2
+		for _, pl := range near[:min(5, len(near))] {
+			if p.Habitability(pl.Env) > 0 {
+				need--
+				reserved[pl.ID] = true
+			}
+		}
+		for _, pl := range near[:min(5, len(near))] {
+			if need <= 0 {
+				break
+			}
+			if reserved[pl.ID] {
+				continue
+			}
+			tol := p.EffectiveTolerance()
+			for e := 0; e < NumEnv; e++ {
+				spread := max(1, tol[e]*6/10)
+				v := p.Race.Ideal[e] + rng.Intn(2*spread+1) - spread
+				pl.Env[e] = min(100, max(0, v))
+			}
+			reserved[pl.ID] = true
+			need--
+		}
 	}
 }
