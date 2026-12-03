@@ -516,3 +516,41 @@ func TestTankers(t *testing.T) {
 		t.Error("transfer to a distant fleet should fail")
 	}
 }
+
+func TestAITankersRescueStrandedFleets(t *testing.T) {
+	g := newTestGame(t, 0, 2, "small")
+	p := g.Players[0]
+	g.aiDesigns(p)
+	tanker, warship := p.designByName("AI Tanker"), p.designByName("AI Warship")
+	if tanker == nil || !tanker.Stats().Tanker {
+		t.Fatal("AI should design a tanker")
+	}
+	home := g.aiNearestOwn(p, 0, 0)
+	tk := g.newFleet(p.ID, "Tanker", home.X, home.Y)
+	tk.Stacks = []Stack{{tanker.ID, 1}}
+	tk.Fuel = float64(tanker.Stats().Fuel)
+	wf := g.newFleet(p.ID, "Stranded", home.X+60, home.Y)
+	wf.Stacks = []Stack{{warship.ID, 2}}
+	wf.Waypoints = []Waypoint{{X: home.X, Y: home.Y, PlanetID: home.ID, Warp: 4}}
+
+	if got := g.aiStranded(p); len(got) != 1 || got[0] != wf {
+		t.Fatalf("stranded fleets: %v", got)
+	}
+	g.aiTankers(p)
+	if len(tk.Waypoints) != 1 || tk.Waypoints[0].X != wf.X || len(wf.Waypoints) != 0 {
+		t.Fatalf("tanker orders %v, fleet orders %v", tk.Waypoints, wf.Waypoints)
+	}
+	for i := 0; i < 10 && wf.Fuel == 0; i++ {
+		g.moveFleets()
+		g.arrivalTasks()
+		g.refuel()
+	}
+	if wf.Fuel <= 0 {
+		t.Fatal("tanker never refuelled the stranded fleet")
+	}
+	// With fuel again, the fleet is no longer stranded and the tanker heads home.
+	g.aiTankers(p)
+	if len(g.aiStranded(p)) != 0 || len(tk.Waypoints) != 1 || tk.Waypoints[0].PlanetID != home.ID {
+		t.Errorf("after rescue: stranded %d, tanker orders %v", len(g.aiStranded(p)), tk.Waypoints)
+	}
+}

@@ -93,7 +93,13 @@ JavaScript client, and it runs on Fly.io.
 
   Enemy designs appear only by their hull type.
 - **AI opponents** that explore, colonize, research, design ships and attack. Each
-  follows a weapons doctrine (brawler, sniper or missiles).
+  follows a weapons doctrine (brawler, sniper or missiles). The AI also plans
+  around fuel:
+  - Scouts only explore worlds they can get back from, and colony ships only target
+    worlds they can reach.
+  - Attack fleets bring a tanker when their target is out of round-trip range.
+  - Fleets that run low on fuel wait for a tanker, which then returns home to refill.
+  - Warships out of range of the capital use the nearest colony as a base.
 - **Victory:** be the last empire standing.
 
 ## Running locally
