@@ -221,6 +221,10 @@ func (g *Game) arrivalTasks() {
 			g.startMining(f, pl)
 		case TaskStation:
 			g.buildStation(f, pl)
+		case TaskLoad:
+			g.loadMinerals(f, pl, wp.Mineral)
+		case TaskLoadCol:
+			g.loadColonists(f, pl)
 		case TaskUnload:
 			if pl == nil {
 				owner.Message(fmt.Sprintf("%s cannot unload in deep space.", f.Name))
@@ -1115,4 +1119,73 @@ func (g *Game) progressUpgrade(s *Station) {
 	}
 	s.Upgrade = nil
 	g.Players[s.Owner].Message(fmt.Sprintf("%s finished installing %s.", s.Name, u.Name))
+}
+
+// ---- Load tasks ----
+
+// minColonistsLeft is the population a load task always leaves behind.
+const minColonistsLeft = 5000
+
+// loadMinerals fills the hold from one of our worlds, or from our station's
+// storage at a remote site. mineral 0 takes all three in proportion to what
+// is there; 1-3 takes only that one.
+func (g *Game) loadMinerals(f *Fleet, pl *Planet, mineral int) {
+	owner := g.Players[f.Owner]
+	if pl == nil {
+		owner.Message(fmt.Sprintf("%s has nothing to load in deep space.", f.Name))
+		return
+	}
+	var src *Minerals
+	switch st := g.StationAt(pl.ID); {
+	case pl.Owner == f.Owner:
+		src = &pl.Surface
+	case st != nil && st.Owner == f.Owner:
+		src = &st.Stock
+	default:
+		owner.Message(fmt.Sprintf("%s can only load at our own worlds and stations, not %s.", f.Name, pl.Name))
+		return
+	}
+	space := g.FleetStats(f).CargoCap - f.Cargo.Total()
+	if space <= 0 {
+		if g.FleetStats(f).CargoCap == 0 {
+			owner.Message(fmt.Sprintf("%s has no cargo hold.", f.Name))
+		}
+		return
+	}
+	var take Minerals
+	if mineral >= 1 && mineral <= NumMinerals {
+		take[mineral-1] = min(space, src[mineral-1])
+	} else {
+		take = *src
+		if total := take.Total(); total > space {
+			for i := range take {
+				take[i] = take[i] * space / total
+			}
+		}
+	}
+	*src = src.Sub(take)
+	f.Cargo.Minerals = f.Cargo.Minerals.Add(take)
+	if !f.Repeat && take.Total() > 0 {
+		owner.Message(fmt.Sprintf("%s loaded %d kT of minerals at %s.", f.Name, take.Total(), pl.Name))
+	}
+}
+
+// loadColonists fills the hold with colonists from one of our worlds, always
+// leaving at least minColonistsLeft behind.
+func (g *Game) loadColonists(f *Fleet, pl *Planet) {
+	owner := g.Players[f.Owner]
+	if pl == nil || pl.Owner != f.Owner {
+		owner.Message(fmt.Sprintf("%s can only load colonists at our own worlds.", f.Name))
+		return
+	}
+	space := g.FleetStats(f).CargoCap - f.Cargo.Total()
+	kt := min(space, max(0, pl.Pop-minColonistsLeft)/100)
+	if kt <= 0 {
+		return
+	}
+	pl.Pop -= kt * 100
+	f.Cargo.Colonists += kt
+	if !f.Repeat {
+		owner.Message(fmt.Sprintf("%s took on %d colonists at %s.", f.Name, kt*100, pl.Name))
+	}
 }

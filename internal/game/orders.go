@@ -219,8 +219,12 @@ func (g *Game) SetWaypoints(p *Player, fleetID int, wps []Waypoint) error {
 		if w.Warp < 1 || w.Warp > 10 {
 			w.Warp = g.FleetStats(f).IdealWarp
 		}
-		if w.Task != TaskNone && w.Task != TaskColonize && w.Task != TaskUnload && w.Task != TaskMine && w.Task != TaskStation {
+		if w.Task != TaskNone && w.Task != TaskColonize && w.Task != TaskUnload && w.Task != TaskMine && w.Task != TaskStation &&
+			w.Task != TaskLoad && w.Task != TaskLoadCol {
 			return errors.New("invalid task")
+		}
+		if w.Mineral < 0 || w.Mineral > NumMinerals {
+			return errors.New("invalid mineral")
 		}
 	}
 	f.Waypoints = wps

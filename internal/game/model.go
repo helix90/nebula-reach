@@ -147,6 +147,8 @@ const (
 	TaskUnload   = "unload"
 	TaskMine     = "mine"
 	TaskStation  = "station"
+	TaskLoad     = "load"
+	TaskLoadCol  = "loadcol"
 )
 
 type Waypoint struct {
@@ -155,6 +157,9 @@ type Waypoint struct {
 	PlanetID int     `json:"planetId"` // -1 for deep space
 	Warp     int     `json:"warp"`
 	Task     string  `json:"task"`
+	// Mineral picks what a load task takes: 0 = all minerals, 1-3 = only
+	// that mineral.
+	Mineral int `json:"mineral,omitempty"`
 }
 
 type Fleet struct {

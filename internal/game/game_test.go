@@ -923,3 +923,87 @@ func TestRepeatingMiningRoute(t *testing.T) {
 		t.Errorf("non-repeating fleet still has orders %+v", f.Waypoints)
 	}
 }
+
+func TestLoadTasks(t *testing.T) {
+	g := newTestGame(t, 1, 0, "small")
+	p := g.Players[0]
+	var home, colony, rock *Planet
+	for _, pl := range g.Planets {
+		switch {
+		case pl.Owner == p.ID:
+			home = pl
+		case pl.Asteroid && rock == nil:
+			rock = pl
+		}
+	}
+	for _, pl := range g.Planets {
+		if pl.Owner < 0 && !pl.Asteroid && (colony == nil || dist(pl.X, pl.Y, home.X, home.Y) < dist(colony.X, colony.Y, home.X, home.Y)) {
+			colony = pl
+		}
+	}
+	colony.Owner, colony.Pop, colony.Surface = p.ID, 8000, Minerals{}
+	home.Surface = Minerals{5000, 5000, 5000}
+
+	// A repeating supply run carrying only Silicor from home to the colony.
+	freighter := p.designByName("Freighter")
+	f := g.newFleet(p.ID, "Supply", home.X, home.Y)
+	f.Stacks = []Stack{{freighter.ID, 1}}
+	f.Fuel = float64(freighter.Stats().Fuel)
+	if err := g.SetWaypoints(p, f.ID, []Waypoint{
+		{PlanetID: home.ID, Warp: 5, Task: TaskLoad, Mineral: 2},
+		{PlanetID: colony.ID, Warp: 5, Task: TaskUnload},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.SetWaypoints(p, f.ID, []Waypoint{{PlanetID: home.ID, Task: TaskLoad, Mineral: 4}}); err == nil {
+		t.Error("mineral 4 should be rejected")
+	}
+	_ = g.SetWaypoints(p, f.ID, []Waypoint{
+		{PlanetID: home.ID, Warp: 5, Task: TaskLoad, Mineral: 2},
+		{PlanetID: colony.ID, Warp: 5, Task: TaskUnload},
+	})
+	_ = g.SetRepeat(p, f.ID, true)
+	hold := g.FleetStats(f).CargoCap
+	for i := 0; i < 200 && colony.Surface[1] < 3*hold; i++ {
+		g.moveFleets()
+		g.arrivalTasks()
+		g.refuel()
+	}
+	if colony.Surface[1] < 3*hold || colony.Surface[0] != 0 || colony.Surface[2] != 0 {
+		t.Errorf("colony received %v, want only Silicor, at least %d", colony.Surface, 3*hold)
+	}
+	if home.Surface[0] != 5000 || home.Surface[1] >= 5000 {
+		t.Errorf("home surface %v", home.Surface)
+	}
+
+	// All-mineral loads split by what is there.
+	f2 := g.newFleet(p.ID, "Mixed", home.X, home.Y)
+	f2.Stacks = []Stack{{freighter.ID, 1}}
+	home.Surface = Minerals{100, 0, 300}
+	g.loadMinerals(f2, home, 0)
+	if c := f2.Cargo.Minerals; c[1] != 0 || c[0] == 0 || c[2] <= c[0] || c.Total() > hold {
+		t.Errorf("mixed load %v", c)
+	}
+
+	// Colonists: never below the floor.
+	home.Pop = minColonistsLeft + 2000
+	f3 := g.newFleet(p.ID, "Ferry", home.X, home.Y)
+	f3.Stacks = []Stack{{freighter.ID, 1}}
+	g.loadColonists(f3, home)
+	if home.Pop != minColonistsLeft || f3.Cargo.Colonists != 20 {
+		t.Errorf("pop %d, aboard %d kT", home.Pop, f3.Cargo.Colonists)
+	}
+
+	// Loading at our station takes from its storage; elsewhere nothing.
+	sf := g.newFleet(p.ID, "Builder", rock.X, rock.Y)
+	sf.Stacks = []Stack{{p.designByName("Station Ship").ID, 1}}
+	g.buildStation(sf, rock)
+	st := g.StationAt(rock.ID)
+	st.Stock = Minerals{40, 0, 0}
+	f4 := g.newFleet(p.ID, "Pickup", rock.X, rock.Y)
+	f4.Stacks = []Stack{{freighter.ID, 1}}
+	g.loadMinerals(f4, rock, 0)
+	if f4.Cargo.Minerals != (Minerals{40, 0, 0}) || st.Stock.Total() != 0 {
+		t.Errorf("station pickup %v, stock left %v", f4.Cargo.Minerals, st.Stock)
+	}
+}

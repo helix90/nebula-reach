@@ -758,14 +758,16 @@ class GameUI {
       }
       return `<div class="wp" data-i="${i}"><span class="grow">${i + 1}. ${name} <span class="muted">${d.toFixed(0)} ly · ~${total} turn${total === 1 ? '' : 's'}${fuelStr}</span></span>
         <select data-act="warp">${Array.from({ length: st.maxWarp }, (_, k) => k + 1).map((k) => `<option ${k === w.warp ? 'selected' : ''} value="${k}">W${k}${k === st.idealWarp ? '*' : ''}</option>`).join('')}</select>
-        <select data-act="task"><option value="">No task</option><option value="colonize" ${w.task === 'colonize' ? 'selected' : ''}>Colonize</option><option value="unload" ${w.task === 'unload' ? 'selected' : ''}>Unload / invade</option>${st.mining || st.cargoCap || w.task === 'mine' ? `<option value="mine" ${w.task === 'mine' ? 'selected' : ''}>Mine / collect</option>` : ''}${st.station || w.task === 'station' ? `<option value="station" ${w.task === 'station' ? 'selected' : ''}>Build station</option>` : ''}</select>
+        <select data-act="task"><option value="">No task</option><option value="colonize" ${w.task === 'colonize' ? 'selected' : ''}>Colonize</option><option value="unload" ${w.task === 'unload' ? 'selected' : ''}>Unload / invade</option>${st.cargoCap || w.task === 'load' || w.task === 'loadcol' ? ['All minerals', ...catalog.minerals].map((m, k) => `<option value="load:${k}" ${w.task === 'load' && (w.mineral || 0) === k ? 'selected' : ''}>Load ${k ? m : 'all minerals'}</option>`).join('') + `<option value="loadcol" ${w.task === 'loadcol' ? 'selected' : ''}>Load colonists</option>` : ''}${st.mining || st.cargoCap || w.task === 'mine' ? `<option value="mine" ${w.task === 'mine' ? 'selected' : ''}>Mine / collect</option>` : ''}${st.station || w.task === 'station' ? `<option value="station" ${w.task === 'station' ? 'selected' : ''}>Build station</option>` : ''}</select>
         <button class="small danger" data-act="del">✕</button></div>`;
     }).join('') + (f.repeat && wps.length ? `<p class="muted" style="font-size:12px">↻ then back to 1. ${esc(wps[0].planetId >= 0 ? this.planet(wps[0].planetId).name : 'the first waypoint')}, and around again.</p>` : '')
       : '<p class="muted">No orders: fleet holds position.</p>';
     h += `<label class="row" style="gap:6px;margin:6px 0" title="When the fleet finishes its last waypoint it starts again from the first">
         <input type="checkbox" id="wp-repeat" ${f.repeat ? 'checked' : ''}> ↻ Repeat orders</label>`;
-    if (st.mining || st.cargoCap) {
+    if (st.mining) {
       h += `<p class="muted" style="font-size:12px">Mining route: add a waypoint at the asteroid with <b>Mine / collect</b>, then one at your world with <b>Unload</b>, and tick Repeat. The fleet mines until its hold is full, delivers the load and goes back.</p>`;
+    } else if (st.cargoCap) {
+      h += `<p class="muted" style="font-size:12px">Supply route: <b>Load minerals</b> (or colonists) at one of your worlds or stations, <b>Unload</b> at another, and tick Repeat. Colonist loads always leave at least 5,000 people behind.</p>`;
     }
     h += `<div class="row"><button id="wp-mode" class="${this.wpMode ? 'primary' : ''}">${this.wpMode ? 'Done adding' : 'Add waypoints'}</button>
       ${wps.length ? '<button id="wp-clear">Clear</button>' : ''}</div>
@@ -805,7 +807,12 @@ class GameUI {
     $$('.wp', el).forEach((row) => {
       const i = +row.dataset.i;
       $('[data-act=warp]', row).onchange = (e) => { const l = wps.map((w) => ({ ...w })); l[i].warp = +e.target.value; saveWps(l); };
-      $('[data-act=task]', row).onchange = (e) => { const l = wps.map((w) => ({ ...w })); l[i].task = e.target.value; saveWps(l); };
+      $('[data-act=task]', row).onchange = (e) => {
+        const l = wps.map((w) => ({ ...w }));
+        const [task, mineral] = e.target.value.split(':'); // "load:2" = load only the 2nd mineral
+        l[i].task = task; l[i].mineral = +(mineral || 0);
+        saveWps(l);
+      };
       $('[data-act=del]', row).onclick = () => { const l = wps.filter((_, k) => k !== i); saveWps(l); };
     });
     $('#wp-mode', el).onclick = () => { this.wpMode = !this.wpMode; this.renderPanel(); this.draw(); };
