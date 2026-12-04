@@ -854,3 +854,72 @@ func TestStationUpgrades(t *testing.T) {
 		t.Errorf("station view %+v", v.Stations)
 	}
 }
+
+func TestRepeatingMiningRoute(t *testing.T) {
+	g := newTestGame(t, 1, 0, "small")
+	p := g.Players[0]
+	var home, rock *Planet
+	for _, pl := range g.Planets {
+		if pl.Owner == p.ID {
+			home = pl
+		}
+		if pl.Asteroid && (rock == nil || dist(pl.X, pl.Y, home.X, home.Y) < dist(rock.X, rock.Y, home.X, home.Y)) {
+			rock = pl
+		}
+	}
+	miner := p.designByName("Miner")
+	f := g.newFleet(p.ID, "Route", home.X, home.Y)
+	f.Stacks = []Stack{{miner.ID, 1}}
+	f.Fuel = float64(miner.Stats().Fuel)
+	route := []Waypoint{
+		{PlanetID: rock.ID, Warp: 5, Task: TaskMine},
+		{PlanetID: home.ID, Warp: 5, Task: TaskUnload},
+	}
+	if err := g.SetWaypoints(p, f.ID, route); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.SetRepeat(p, f.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	cap := g.FleetStats(f).CargoCap
+	start := home.Surface.Total()
+	unloads := 0
+	minedTurns := 0
+	for turn := 0; turn < 150 && unloads < 3; turn++ {
+		before := home.Surface.Total()
+		carried := f.Cargo.Total()
+		g.moveFleets()
+		g.arrivalTasks()
+		g.mining()
+		g.refuel()
+		if f.Mining && dist(f.X, f.Y, rock.X, rock.Y) < 0.01 {
+			minedTurns++
+		}
+		if home.Surface.Total() > before {
+			unloads++
+			if carried < cap-10 {
+				t.Errorf("unloaded a part load of %d/%d", carried, cap)
+			}
+		}
+		if len(f.Waypoints) != 2 {
+			t.Fatalf("turn %d: route lost: %+v", turn, f.Waypoints)
+		}
+	}
+	if unloads < 3 || home.Surface.Total() < start+3*(cap-10) {
+		t.Errorf("unloads %d, surface %d -> %d", unloads, start, home.Surface.Total())
+	}
+	if minedTurns < 3 {
+		t.Errorf("should hold at the asteroid while mining, held %d turns", minedTurns)
+	}
+
+	// Turning repeat off: the fleet finishes its list and stops.
+	_ = g.SetRepeat(p, f.ID, false)
+	for i := 0; i < 80 && len(f.Waypoints) > 0; i++ {
+		g.moveFleets()
+		g.arrivalTasks()
+		g.mining()
+	}
+	if len(f.Waypoints) != 0 {
+		t.Errorf("non-repeating fleet still has orders %+v", f.Waypoints)
+	}
+}

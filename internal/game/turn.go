@@ -67,6 +67,11 @@ func (g *Game) moveFleets() {
 		if len(f.Waypoints) == 0 {
 			continue
 		}
+		if f.Mining && f.Repeat {
+			if site := g.Planet(f.MineSite); site != nil && dist(f.X, f.Y, site.X, site.Y) < 0.01 {
+				continue // mining until the hold is full
+			}
+		}
 		wp := &f.Waypoints[0]
 		if pl := g.Planet(wp.PlanetID); pl != nil {
 			wp.X, wp.Y = pl.X, pl.Y
@@ -204,6 +209,9 @@ func (g *Game) arrivalTasks() {
 			continue
 		}
 		f.Waypoints = f.Waypoints[1:]
+		if f.Repeat {
+			f.Waypoints = append(f.Waypoints, wp)
+		}
 		owner := g.Players[f.Owner]
 		pl := g.Planet(wp.PlanetID)
 		switch wp.Task {
@@ -219,7 +227,9 @@ func (g *Game) arrivalTasks() {
 			} else if pl.Owner == f.Owner {
 				pl.Surface = pl.Surface.Add(f.Cargo.Minerals)
 				pl.Pop += f.Cargo.Colonists * 100
-				owner.Message(fmt.Sprintf("%s unloaded cargo at %s.", f.Name, pl.Name))
+				if !f.Repeat {
+					owner.Message(fmt.Sprintf("%s unloaded cargo at %s.", f.Name, pl.Name))
+				}
 				f.Cargo = Cargo{}
 			} else if pl.Owner < 0 {
 				pl.Surface = pl.Surface.Add(f.Cargo.Minerals)
@@ -821,7 +831,7 @@ func (g *Game) startMining(f *Fleet, pl *Planet) {
 	case pl.Owner >= 0:
 		owner.Message(fmt.Sprintf("%s cannot mine %s: it is inhabited.", f.Name, pl.Name))
 	default:
-		if !f.Mining || f.MineSite != pl.ID {
+		if (!f.Mining && !f.Repeat) || f.MineSite != pl.ID {
 			owner.Message(fmt.Sprintf("%s began mining %s.", f.Name, pl.Name))
 		}
 		f.Mining, f.MineSite = true, pl.ID
@@ -842,7 +852,9 @@ const (
 func (g *Game) mining() {
 	g.stationMining()
 	for _, f := range g.Fleets {
-		if !f.Mining || len(f.Waypoints) > 0 {
+		// A repeating route mines in place; otherwise a fleet mines only
+		// while it holds position.
+		if !f.Mining || (len(f.Waypoints) > 0 && !f.Repeat) {
 			continue
 		}
 		owner := g.Players[f.Owner]
@@ -854,7 +866,9 @@ func (g *Game) mining() {
 		if pl.Owner >= 0 {
 			owner.Message(fmt.Sprintf("%s stopped mining: %s has been settled.", f.Name, pl.Name))
 			f.Mining = false
-			g.haulHome(f, false)
+			if !f.Repeat {
+				g.haulHome(f, false)
+			}
 			continue
 		}
 		fs := g.FleetStats(f)
@@ -886,7 +900,9 @@ func (g *Game) mining() {
 		if yield.Total() == 0 && space > 0 && st == nil {
 			owner.Message(fmt.Sprintf("%s is exhausted; %s stopped mining.", pl.Name, f.Name))
 			f.Mining = false
-			g.haulHome(f, false)
+			if !f.Repeat {
+				g.haulHome(f, false)
+			}
 			continue
 		}
 		wear := planetWear
@@ -910,7 +926,11 @@ func (g *Game) mining() {
 			next += g.StationYield(st).Total()
 		}
 		if fs.CargoCap-f.Cargo.Total() < max(1, next/2) {
-			g.haulHome(f, true)
+			if f.Repeat {
+				f.Mining = false // the route takes it on from here
+			} else {
+				g.haulHome(f, true)
+			}
 		}
 	}
 }

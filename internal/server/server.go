@@ -108,6 +108,15 @@ func (s *Server) routes() {
 		}
 		return c.g.RenameFleet(c.p, c.intParam("fid"), b.Name)
 	}))
+	m.HandleFunc("PUT /api/games/{id}/fleets/{fid}/repeat", s.player(false, func(c *ctx) error {
+		var b struct {
+			Repeat bool `json:"repeat"`
+		}
+		if err := c.decode(&b); err != nil {
+			return err
+		}
+		return c.g.SetRepeat(c.p, c.intParam("fid"), b.Repeat)
+	}))
 	m.HandleFunc("POST /api/games/{id}/fleets/{fid}/split", s.player(false, func(c *ctx) error {
 		var b struct{ DesignID, Count int }
 		if err := c.decode(&b); err != nil {

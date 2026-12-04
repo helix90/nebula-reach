@@ -231,6 +231,16 @@ func (g *Game) SetWaypoints(p *Player, fleetID int, wps []Waypoint) error {
 	return nil
 }
 
+// SetRepeat turns repeating orders on or off for a fleet.
+func (g *Game) SetRepeat(p *Player, fleetID int, repeat bool) error {
+	f, err := g.ownFleet(p, fleetID)
+	if err != nil {
+		return err
+	}
+	f.Repeat = repeat
+	return nil
+}
+
 func (g *Game) RenameFleet(p *Player, fleetID int, name string) error {
 	f, err := g.ownFleet(p, fleetID)
 	if err != nil {

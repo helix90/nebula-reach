@@ -170,6 +170,8 @@ type Fleet struct {
 	// Mining fleets harvest MineSite each turn they hold position there.
 	Mining   bool `json:"mining,omitempty"`
 	MineSite int  `json:"mineSite,omitempty"`
+	// Repeat sends the fleet back round its waypoints once it finishes them.
+	Repeat bool `json:"repeat,omitempty"`
 }
 
 // ---- Design statistics ----

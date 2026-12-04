@@ -49,7 +49,11 @@ JavaScript client, and it runs on Fly.io.
   targeting computers, fuel cells, cargo pods and colony modules. The designer shows
   range, battle speed, shield regeneration and targeting.
 - **Fleets.** Waypoints with per-leg warp speed (distance per turn = warp²) and tasks
-  (colonize, unload/invade). Fleets can split, merge and transfer cargo.
+  (colonize, unload/invade, mine/collect, build station). Fleets can split, merge and
+  transfer cargo. Tick **↻ Repeat orders** to send a fleet round its waypoints again
+  and again. In a repeating route, a Mine waypoint means "mine until the hold is full,
+  then carry on", so *asteroid (Mine) → home (Unload) + Repeat* is a complete mining
+  run.
 - **Fuel.** Every hull carries a fuel tank, and Fuel Cells / Deep Tanks add more.
   - Ships burn fuel in proportion to their mass and any cargo they haul. Burn rises
     sharply above an engine's efficient warp.

@@ -440,6 +440,7 @@ class GameUI {
       let [px, py] = this.toScreen(f.x, f.y);
       ctx.moveTo(px, py);
       for (const w of f.waypoints) { [px, py] = this.toScreen(w.x, w.y); ctx.lineTo(px, py); }
+      if (f.repeat && f.waypoints.length > 1) { const [qx, qy] = this.toScreen(f.waypoints[0].x, f.waypoints[0].y); ctx.lineTo(qx, qy); }
       ctx.stroke();
       ctx.setLineDash([]);
       ctx.lineWidth = 1;
@@ -732,7 +733,10 @@ class GameUI {
       <tr><td>Scanner</td><td>${st.scan} ly${st.canColonize ? ' · can colonize' : ''}</td></tr>
       ${st.station ? '<tr><td>Station kit</td><td><span class="good">🛰 Can deploy a mining station</span><div class="muted" style="font-size:12px">Give a waypoint at an asteroid, unclaimed world or our own planet the Build station task. One ship is used up.</div></td></tr>' : ''}
       ${st.mining ? `<tr><td>Mining</td><td>${st.mining} kT per mineral per turn at 100% concentration
-        ${f.mining ? `<div class="good" style="font-size:12px">⛏ ${wps.length ? 'Hauling a load from' : 'Mining'} ${esc(this.planet(f.mineSite).name)}${wps.length ? '' : `: +${f.mineYield.map((m, i) => `${m} ${catalog.minerals[i]}`).join(', ')} per turn`}</div>` : '<div class="muted" style="font-size:12px">Give a waypoint the Mine task to start a mining run.</div>'}</td></tr>` : ''}</table>`;
+        ${f.mining ? (() => {
+          const atSite = f.planetId === f.mineSite && (!wps.length || f.repeat);
+          return `<div class="good" style="font-size:12px">⛏ ${atSite ? 'Mining' : 'Hauling a load from'} ${esc(this.planet(f.mineSite).name)}${atSite ? `: +${f.mineYield.map((m, i) => `${m} ${catalog.minerals[i]}`).join(', ')} per turn${f.repeat ? ', then on with the route' : ''}` : ''}</div>`;
+        })() : '<div class="muted" style="font-size:12px">Give a waypoint the Mine task to start a mining run.</div>'}</td></tr>` : ''}</table>`;
 
     // Waypoints.
     h += `<h4>Orders</h4>`;
@@ -756,7 +760,13 @@ class GameUI {
         <select data-act="warp">${Array.from({ length: st.maxWarp }, (_, k) => k + 1).map((k) => `<option ${k === w.warp ? 'selected' : ''} value="${k}">W${k}${k === st.idealWarp ? '*' : ''}</option>`).join('')}</select>
         <select data-act="task"><option value="">No task</option><option value="colonize" ${w.task === 'colonize' ? 'selected' : ''}>Colonize</option><option value="unload" ${w.task === 'unload' ? 'selected' : ''}>Unload / invade</option>${st.mining || st.cargoCap || w.task === 'mine' ? `<option value="mine" ${w.task === 'mine' ? 'selected' : ''}>Mine / collect</option>` : ''}${st.station || w.task === 'station' ? `<option value="station" ${w.task === 'station' ? 'selected' : ''}>Build station</option>` : ''}</select>
         <button class="small danger" data-act="del">✕</button></div>`;
-    }).join('') : '<p class="muted">No orders: fleet holds position.</p>';
+    }).join('') + (f.repeat && wps.length ? `<p class="muted" style="font-size:12px">↻ then back to 1. ${esc(wps[0].planetId >= 0 ? this.planet(wps[0].planetId).name : 'the first waypoint')}, and around again.</p>` : '')
+      : '<p class="muted">No orders: fleet holds position.</p>';
+    h += `<label class="row" style="gap:6px;margin:6px 0" title="When the fleet finishes its last waypoint it starts again from the first">
+        <input type="checkbox" id="wp-repeat" ${f.repeat ? 'checked' : ''}> ↻ Repeat orders</label>`;
+    if (st.mining || st.cargoCap) {
+      h += `<p class="muted" style="font-size:12px">Mining route: add a waypoint at the asteroid with <b>Mine / collect</b>, then one at your world with <b>Unload</b>, and tick Repeat. The fleet mines until its hold is full, delivers the load and goes back.</p>`;
+    }
     h += `<div class="row"><button id="wp-mode" class="${this.wpMode ? 'primary' : ''}">${this.wpMode ? 'Done adding' : 'Add waypoints'}</button>
       ${wps.length ? '<button id="wp-clear">Clear</button>' : ''}</div>
       <p class="muted" style="font-size:12px">Speed is warp² ly per turn. ${st.ramscoop ? 'Ramscoop fleets never need fuel.' : 'Above the efficient warp (*), fuel use climbs steeply. Fleets refuel at your planets; an empty fleet drifts at warp 1.'}</p>`;
@@ -800,6 +810,7 @@ class GameUI {
     });
     $('#wp-mode', el).onclick = () => { this.wpMode = !this.wpMode; this.renderPanel(); this.draw(); };
     if ($('#wp-clear', el)) $('#wp-clear', el).onclick = () => saveWps([]);
+    $('#wp-repeat', el).onchange = (e) => this.act('PUT', `/fleets/${f.id}/repeat`, { repeat: e.target.checked }, e.target.checked ? 'Orders will repeat' : 'Orders will not repeat');
     $('#f-rename', el).onclick = () => {
       const n = prompt('Fleet name', f.name);
       if (n) this.act('PUT', `/fleets/${f.id}/name`, { name: n });
@@ -861,7 +872,7 @@ class GameUI {
           <td>${this.planet(st.planetId).owner === this.me.id ? '—' : `${st.stock.reduce((a, b) => a + b, 0)}/${st.cap}`}</td><td>${st.armor}/${st.maxArmor}</td><td title="${STATION_DRILLS[st.drillTier || 0]} drills, ${st.storageLevel || 0} storage bays">D${(st.drillTier || 0) + 1} S${st.storageLevel || 0}${st.upgrade ? ' 🔧' : ''}</td></tr>`).join('')}</table>`;
     }
     h += `<h4>Fleets (${fleets.length})</h4><table class="grid"><tr><th>Name</th><th>Ships</th><th>Location</th></tr>
-      ${fleets.map((f) => `<tr class="clickable" data-fl="${f.id}"><td>${esc(f.name)}</td><td>${f.ships}</td><td>${f.planetId >= 0 ? esc(this.planet(f.planetId).name) : 'Deep space'}${f.waypoints && f.waypoints.length ? ' →' : ''}</td></tr>`).join('')}</table>`;
+      ${fleets.map((f) => `<tr class="clickable" data-fl="${f.id}"><td>${esc(f.name)}</td><td>${f.ships}</td><td>${f.planetId >= 0 ? esc(this.planet(f.planetId).name) : 'Deep space'}${f.waypoints && f.waypoints.length ? (f.repeat ? ' ↻' : ' →') : ''}</td></tr>`).join('')}</table>`;
     el.innerHTML = h;
     this.bindPlanetLinks(el);
     $$('[data-fl]', el).forEach((r) => (r.onclick = () => {

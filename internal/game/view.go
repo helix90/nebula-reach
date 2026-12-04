@@ -67,6 +67,7 @@ type FleetView struct {
 	PlanetID  int         `json:"planetId"`
 	Mining    bool        `json:"mining,omitempty"`
 	MineSite  int         `json:"mineSite,omitempty"`
+	Repeat    bool        `json:"repeat,omitempty"`
 	MineYield *Minerals   `json:"mineYield,omitempty"`
 }
 
@@ -312,6 +313,7 @@ func (g *Game) ViewFor(p *Player) GameView {
 			fv.Fuel = f.Fuel
 			fv.Stats = &fs
 			fv.Waypoints = f.Waypoints
+			fv.Repeat = f.Repeat
 			if f.Mining {
 				fv.Mining, fv.MineSite = true, f.MineSite
 				y := g.MiningYield(f, g.Planet(f.MineSite))
