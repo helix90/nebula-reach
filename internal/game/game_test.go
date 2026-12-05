@@ -1007,3 +1007,61 @@ func TestLoadTasks(t *testing.T) {
 		t.Errorf("station pickup %v, stock left %v", f4.Cargo.Minerals, st.Stock)
 	}
 }
+
+// raidHome sends n attacker ships of the given design at player 0's homeworld.
+func raidHome(t *testing.T, slots []string, n, defenses int, pickets int) (dealtByDefender, defensesLeft int) {
+	t.Helper()
+	g := newTestGame(t, 2, 0, "tiny")
+	def, att := g.Players[0], g.Players[1]
+	for _, p := range g.Players {
+		for i := range p.Tech {
+			p.Tech[i] = 3
+		}
+		for _, c := range Components {
+			if c.Req.Level <= 3 {
+				p.Unlocked[c.ID] = true
+			}
+		}
+	}
+	var home *Planet
+	for _, pl := range g.Planets {
+		if pl.Owner == def.ID {
+			home = pl
+		}
+	}
+	home.Defenses = defenses
+	d := att.addDesign("Raider", "corvette", slots...)
+	g.Fleets = nil
+	fa := g.newFleet(att.ID, "Raid", home.X, home.Y)
+	fa.Stacks = []Stack{{d.ID, n}}
+	if pickets > 0 {
+		fp := g.newFleet(def.ID, "Pickets", home.X, home.Y)
+		fp.Stacks = []Stack{{def.designByName("Picket").ID, pickets}}
+	}
+	g.resolveCombat(rand.New(rand.NewSource(1)))
+	b := g.Battles[0]
+	for _, r := range b.Rounds {
+		for _, s := range r.Shots {
+			if b.Units[s.From].Owner == def.ID {
+				dealtByDefender += s.Damage
+			}
+		}
+	}
+	return dealtByDefender, home.Defenses
+}
+
+func TestPlanetaryDefensesFightBack(t *testing.T) {
+	missiles := []string{"ion", "seeker", "seeker", "steel"}
+	// Long-range raiders can no longer sit outside the batteries' reach.
+	if dealt, _ := raidHome(t, missiles, 6, 5, 0); dealt < 100 {
+		t.Errorf("defenses dealt only %d damage to missile raiders", dealt)
+	}
+	// The starting batteries see off a small raid.
+	if _, left := raidHome(t, missiles, 3, 5, 0); left == 0 {
+		t.Error("five defenses should survive three missile corvettes")
+	}
+	// Pickets chasing equally fast kiters get some shots in.
+	if dealt, _ := raidHome(t, missiles, 3, 0, 3); dealt == 0 {
+		t.Error("pickets never reached the kiting raiders")
+	}
+}

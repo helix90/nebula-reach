@@ -17,7 +17,15 @@ const (
 	battleRounds   = 16
 	battleStart    = 10.0 // distance between opposing sides at the start
 	escapeDistance = 15.0 // unarmed ships this far from the centre escape
-	defenseHP      = 60
+	arenaRadius    = 15.0 // armed ships can't retreat beyond this
+	defenseHP      = 80
+	defenseDamage  = 8.0
+	// Ships backing away while firing move slower than ships closing in, so
+	// equally fast pursuers catch kiting ships.
+	retreatSpeed = 0.5
+	// Planetary batteries have big guns and power plants: they outrange
+	// every ship weapon, so attackers have to close in and take the fire.
+	defenseRange = 6.0
 )
 
 // ---- Battle recordings for the replay viewer ----
@@ -236,8 +244,8 @@ func (g *Game) battle(rng *rand.Rand, x, y float64, fleets []*Fleet, pl *Planet)
 		w := float64(owner.Tech[FieldWeapons])
 		units = append(units, &combatant{owner: pl.Owner, planet: pl, name: pl.Name + " defenses", hull: "Planetary defenses",
 			armor: defenseHP * (1 + 0.1*float64(owner.Tech[FieldEnergy])), count: pl.Defenses, start: pl.Defenses,
-			weapons:  []weaponGroup{{dmg: 4 * (1 + 0.1*w), rng: 3 + w/5, class: ClassKinetic, accuracy: 1, perShip: 1}},
-			maxRange: 3 + w/5})
+			weapons:  []weaponGroup{{dmg: defenseDamage * (1 + 0.1*w), rng: defenseRange + w/4, class: ClassKinetic, accuracy: 1, perShip: 1}},
+			maxRange: defenseRange + w/4})
 	}
 
 	// Deploy sides. A defended planet sits at the centre with its owner's
@@ -321,6 +329,10 @@ func (g *Game) battle(rng *rand.Rand, x, y float64, fleets []*Fleet, pl *Planet)
 		}
 		for _, m := range moves {
 			m.u.x, m.u.y = m.x, m.y
+			// The battlefield has an edge: armed ships can't retreat forever.
+			if r := math.Hypot(m.u.x, m.u.y); m.u.armed() && r > arenaRadius {
+				m.u.x, m.u.y = m.u.x*arenaRadius/r, m.u.y*arenaRadius/r
+			}
 			if !m.u.armed() && math.Hypot(m.u.x, m.u.y) >= escapeDistance {
 				m.u.fled = true
 			}
@@ -461,7 +473,7 @@ func (u *combatant) tactic(units []*combatant) (float64, float64) {
 	// Kite: if we outrange the nearest threat and it can reach us, back off
 	// while keeping it inside our range.
 	if threat != nil && u.maxRange > threat.maxRange+0.25 && thd <= threat.maxRange+threat.speed+0.01 {
-		if back := math.Min(u.speed, want-thd); back > 0 {
+		if back := math.Min(u.speed*retreatSpeed, want-thd); back > 0 {
 			return step(threat, -back)
 		}
 		return u.x, u.y
