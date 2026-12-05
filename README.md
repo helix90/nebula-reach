@@ -204,3 +204,9 @@ starts on the next request. Turn deadlines are checked while the machine is runn
 
 Players are identified by a secret token stored in the browser's localStorage when
 they create or join a game. There are no accounts.
+
+To clear out abandoned games, use the buttons beside each entry in **Your games** on
+the lobby page (click the NEBULA REACH title to get there): the host can **Delete** a
+game at any stage, which removes it for every player; other players can **Leave**,
+which only takes it off their list in that browser. Games that no longer exist on the
+server drop off the list by themselves.

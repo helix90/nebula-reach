@@ -17,8 +17,9 @@ import (
 
 // entry guards one game with its own lock.
 type entry struct {
-	mu sync.Mutex
-	g  *game.Game
+	mu      sync.Mutex
+	g       *game.Game
+	deleted bool // set under mu once the game is deleted, so it is never saved again
 }
 
 // Store keeps all games in memory and persists each as a JSON file.
@@ -95,8 +96,12 @@ func (s *Store) All() []*entry {
 	return out
 }
 
+// Caller must hold the entry's mu, if it has the entry.
 func (s *Store) Delete(id string) error {
 	s.mu.Lock()
+	if e := s.games[id]; e != nil {
+		e.deleted = true
+	}
 	delete(s.games, id)
 	s.mu.Unlock()
 	return os.Remove(s.path(id))
@@ -108,6 +113,9 @@ func (s *Store) path(id string) string {
 
 // Save writes a game atomically. Caller must hold e.mu.
 func (s *Store) Save(e *entry) error {
+	if e.deleted {
+		return nil
+	}
 	if strings.ContainsAny(e.g.ID, "/\\.") {
 		return fmt.Errorf("bad id")
 	}

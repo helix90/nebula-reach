@@ -100,11 +100,30 @@ async function renderLobby() {
   let games = [];
   try { games = await api('GET', '/games'); } catch (err) { toast(err.message, true); }
   const mine = Tokens.all();
+  // Forget games that no longer exist on the server.
+  if (games.length) {
+    const live = new Set(games.map((g) => g.id));
+    for (const id of Object.keys(mine)) if (!live.has(id)) Tokens.remove(id);
+  }
   const myList = games.filter((g) => mine[g.id]);
+  const isHostOf = (g) => mine[g.id] && mine[g.id].playerId === g.hostId;
   $('#my-games').innerHTML = myList.length ? myList.map((g) => `
-    <div class="item"><div class="grow"><b>${esc(g.name)}</b><br><span class="muted">${g.status === 'lobby' ? 'Waiting to start' : g.status === 'finished' ? 'Finished' : 'Turn ' + g.turn} · ${g.size} · ${g.humans} human${g.humans === 1 ? '' : 's'}, ${g.numAI} AI</span></div>
-    <a href="#/game/${g.id}"><button class="primary">Open</button></a></div>`).join('')
+    <div class="item" data-id="${g.id}"><div class="grow"><b>${esc(g.name)}</b><br><span class="muted">${g.status === 'lobby' ? 'Waiting to start' : g.status === 'finished' ? 'Finished' : 'Turn ' + g.turn} · ${g.size} · ${g.humans} human${g.humans === 1 ? '' : 's'}, ${g.numAI} AI${isHostOf(g) ? ' · you host' : ''}</span></div>
+    <a href="#/game/${g.id}"><button class="primary">Open</button></a>
+    ${isHostOf(g) ? `<button class="danger del-game" title="Delete this game for every player">Delete</button>`
+      : `<button class="forget-game" title="Take this game off your list on this browser">Leave</button>`}</div>`).join('')
     : '<p class="muted">You are not in any games yet.</p>';
+  $$('#my-games .del-game').forEach((b) => (b.onclick = async () => {
+    const id = b.closest('.item').dataset.id, g = myList.find((x) => x.id === id);
+    if (!confirm(`Delete "${g.name}" for every player? This cannot be undone.`)) return;
+    try { await api('DELETE', `/games/${id}`, undefined, id); Tokens.remove(id); toast("Game deleted"); renderLobby(); }
+    catch (e) { toast(e.message, true); }
+  }));
+  $$('#my-games .forget-game').forEach((b) => (b.onclick = () => {
+    const id = b.closest('.item').dataset.id, g = myList.find((x) => x.id === id);
+    if (!confirm(`Take "${g.name}" off your list? The game carries on for the other players, and this browser loses access to your empire.`)) return;
+    Tokens.remove(id); toast("Taken off your list"); renderLobby();
+  }));
   const open = games.filter((g) => !mine[g.id] && g.status === 'lobby' && g.humans < g.maxPlayers);
   $('#open-games').innerHTML = open.length ? open.map((g) => `
     <div class="item" data-id="${g.id}"><div class="grow"><b>${esc(g.name)}</b><br><span class="muted">Host ${esc(g.host)} · ${g.size} · ${g.humans}/${g.maxPlayers} humans, ${g.numAI} AI</span></div>

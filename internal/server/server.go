@@ -265,7 +265,7 @@ func (s *Server) player(hostOnly bool, fn func(c *ctx) error) http.HandlerFunc {
 			writeErr(w, err)
 			return
 		}
-		if e.g.ReadyForTurn() {
+		if !e.deleted && e.g.ReadyForTurn() {
 			e.g.GenerateTurn()
 		}
 		if r.Method == http.MethodDelete && r.PathValue("did") == "" {
@@ -297,6 +297,7 @@ type gameListItem struct {
 	MaxPlayers int    `json:"maxPlayers"`
 	NumAI      int    `json:"numAI"`
 	Host       string `json:"host"`
+	HostID     int    `json:"hostId"`
 }
 
 func (s *Server) listGames(w http.ResponseWriter, r *http.Request) {
@@ -311,7 +312,7 @@ func (s *Server) listGames(w http.ResponseWriter, r *http.Request) {
 				it.Humans++
 			}
 			if p.IsHost {
-				it.Host = p.Name
+				it.Host, it.HostID = p.Name, p.ID
 			}
 		}
 		e.mu.Unlock()
