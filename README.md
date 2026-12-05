@@ -152,7 +152,23 @@ JavaScript client, and it runs on Fly.io.
 
   Enemy designs appear only by their hull type.
 - **AI opponents** that explore, colonize, research, design ships and attack. Each
-  follows a weapons doctrine (brawler, sniper or missiles). The AI also plans
+  race plays its own strategy (shown in the Scores tab):
+
+  | Race | Style | How it plays |
+  |---|---|---|
+  | Solari | Balanced | Steady expansion, solid brawler fleet, attacks with a clear edge |
+  | Thalassi | Expansionist | Settles even marginal worlds, mines widely, fights only when it must |
+  | Ossuan Brood | Swarm | Floods the map with settlers, early waves of light warships, few defenses |
+  | Vhorr | Warlord | Heavy brawlers from the start, attacks with the smallest margin |
+  | Lyrran | Technocrat | Heavy research behind strong defenses, strikes late with better ships |
+  | Durmak | Fortress | Fortified worlds, mining stations everywhere, a cautious missile fleet |
+  | Ny'kesh | Raider | Wide scouting, fast missile ships that hit poorly defended worlds |
+
+  Every AI weighs its fleet against the batteries and visible fleets at each target
+  before attacking, prefers rich and nearby targets, and calls off an attack if the
+  target turns out stronger. It sends its fleet to defend threatened worlds, rushes
+  defenses and warships there, cuts research while under attack, retreats when
+  outgunned, and settles worlds its warships have emptied. The AI also plans
   around fuel:
   - Scouts only explore worlds they can get back from, and colony ships only target
     worlds they can reach.

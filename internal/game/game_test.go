@@ -1065,3 +1065,148 @@ func TestPlanetaryDefensesFightBack(t *testing.T) {
 		t.Error("pickets never reached the kiting raiders")
 	}
 }
+
+// aiDuel sets up two AI empires of the given races on a tiny map.
+func aiDuel(t *testing.T, a, b string) *Game {
+	t.Helper()
+	g := NewGame("t", "Duel", Settings{Size: "tiny", MaxPlayers: 8, Seed: 7})
+	for _, r := range []string{a, b} {
+		if _, err := g.AddPlayer(r, r, "tok-"+r, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := g.Start(); err != nil {
+		t.Fatal(err)
+	}
+	return g
+}
+
+func TestEveryRaceHasAnAIPersona(t *testing.T) {
+	styles := map[string]bool{}
+	for _, a := range Archetypes {
+		per := aiPersonas[a.ID]
+		if per == nil {
+			t.Fatalf("no AI persona for %s", a.ID)
+		}
+		if styles[per.Style] {
+			t.Fatalf("two races share the %s style", per.Style)
+		}
+		styles[per.Style] = true
+		if per.Doctrine < 0 || per.Doctrine >= len(aiDoctrines) {
+			t.Fatalf("%s has a bad doctrine", a.ID)
+		}
+	}
+	g := aiDuel(t, "vhorr", "lyrran")
+	for _, ps := range g.ViewFor(g.Players[0]).Players {
+		if ps.AIStyle == "" {
+			t.Fatalf("player %s has no AI style in the view", ps.Name)
+		}
+	}
+}
+
+func TestAIPersonasPlayDifferently(t *testing.T) {
+	g := aiDuel(t, "ossuan", "lyrran")
+	swarm, tech := g.Players[0], g.Players[1]
+	for i := 0; i < 30; i++ {
+		g.GenerateTurn()
+	}
+	// Compare peacetime research: drop the fleets so neither feels threatened.
+	g.Fleets = nil
+	g.aiResearch(swarm)
+	g.aiResearch(tech)
+	if swarm.ResearchPct >= tech.ResearchPct {
+		t.Fatalf("Technocrat should research harder: %d%% vs %d%%", tech.ResearchPct, swarm.ResearchPct)
+	}
+	war := func(p *Player) int { return g.aiCountShips(p, func(s DesignStats) bool { return s.Damage > 0 }) }
+	if war(swarm) <= war(tech) {
+		t.Fatalf("Swarm should have more warships by turn 30: %d vs %d", war(swarm), war(tech))
+	}
+	// Light-hull personas build one size down once bigger hulls are known.
+	for _, p := range g.Players {
+		p.Tech[FieldConstruction] = 12
+		g.aiDesigns(p)
+	}
+	if h := swarm.designByName("AI Warship").Hull; h != "cruiser" {
+		t.Fatalf("Swarm warship hull = %s, want cruiser", h)
+	}
+	if h := tech.designByName("AI Warship").Hull; h != "battleship" {
+		t.Fatalf("Technocrat warship hull = %s, want battleship", h)
+	}
+}
+
+func TestAIDefendsAndRetreats(t *testing.T) {
+	g := aiDuel(t, "solari", "vhorr")
+	me, foe := g.Players[0], g.Players[1]
+	var home, foeHome, colony *Planet
+	for _, pl := range g.Planets {
+		switch {
+		case pl.Owner == me.ID:
+			home = pl
+		case pl.Owner == foe.ID:
+			foeHome = pl
+		}
+	}
+	for _, pl := range g.Planets {
+		// The nearest world far enough from home that a raid on it is no
+		// threat to the capital.
+		if d := dist(pl.X, pl.Y, home.X, home.Y); pl.Owner < 0 && !pl.Asteroid && d > threatRange+25 &&
+			(colony == nil || d < dist(colony.X, colony.Y, home.X, home.Y)) {
+			colony = pl
+		}
+	}
+	colony.Owner, colony.Pop = me.ID, 20000
+	g.Fleets = nil
+	warship := me.designByName("AI Warship")
+	foeShip := foe.designByName("AI Warship")
+	if warship == nil || foeShip == nil {
+		g.aiDesigns(me)
+		g.aiDesigns(foe)
+		warship, foeShip = me.designByName("AI Warship"), foe.designByName("AI Warship")
+	}
+
+	// A raid closes on the colony; our fleet at home, stronger, goes to meet it.
+	ours := g.newFleet(me.ID, "Home Fleet", home.X, home.Y)
+	ours.Stacks = []Stack{{warship.ID, 8}}
+	ours.Fuel = float64(g.FleetStats(ours).FuelCap)
+	raid := g.newFleet(foe.ID, "Raid", colony.X+(colony.X-home.X)*10/dist(colony.X, colony.Y, home.X, home.Y), colony.Y+(colony.Y-home.Y)*10/dist(colony.X, colony.Y, home.X, home.Y))
+	raid.Stacks = []Stack{{foeShip.ID, 2}}
+	g.updateIntel()
+	g.aiFleets(me)
+	if len(ours.Waypoints) == 0 || ours.Waypoints[0].PlanetID != colony.ID {
+		t.Fatalf("home fleet should defend %s, orders %+v", colony.Name, ours.Waypoints)
+	}
+
+	// A lone ship bombarding an enemy world falls back when a big enemy
+	// fleet turns up.
+	g.Fleets = nil
+	lone := g.newFleet(me.ID, "Lone", foeHome.X, foeHome.Y)
+	lone.Stacks = []Stack{{warship.ID, 1}}
+	lone.Fuel = float64(g.FleetStats(lone).FuelCap)
+	big := g.newFleet(foe.ID, "Armada", foeHome.X+5, foeHome.Y)
+	big.Stacks = []Stack{{foeShip.ID, 10}}
+	g.updateIntel()
+	g.aiFleets(me)
+	if len(lone.Waypoints) == 0 || g.Planet(lone.Waypoints[0].PlanetID).Owner != me.ID {
+		t.Fatalf("outgunned fleet should retreat to a friendly world, orders %+v", lone.Waypoints)
+	}
+
+	// A strong fleet at home attacks a weak, reachable enemy world.
+	g.Fleets = nil
+	strike := g.newFleet(me.ID, "Strike", home.X, home.Y)
+	strike.Stacks = []Stack{{warship.ID, 12}}
+	strike.Fuel = float64(g.FleetStats(strike).FuelCap)
+	colony.Owner, colony.Defenses = foe.ID, 0
+	me.Intel[colony.ID] = &PlanetIntel{Turn: g.Turn, Owner: foe.ID, Pop: colony.Pop, Env: colony.Env}
+	g.aiFleets(me)
+	if len(strike.Waypoints) == 0 || strike.Waypoints[0].PlanetID != colony.ID {
+		t.Fatalf("strong fleet should attack %s, orders %+v", colony.Name, strike.Waypoints)
+	}
+	// ...but not one whose batteries it can't beat.
+	strike.Waypoints = nil
+	colony.Defenses = MaxDefenses
+	me.Intel[colony.ID].Defenses = MaxDefenses
+	g.aiFleets(me)
+	if len(strike.Waypoints) > 0 {
+		t.Fatalf("fleet should not attack a fortress it can't beat, orders %+v", strike.Waypoints)
+	}
+}

@@ -3,16 +3,15 @@ package game
 import (
 	"fmt"
 	"math"
-	"math/rand"
 	"sort"
 )
 
 // runAI issues orders for a computer-controlled player.
-func (g *Game) runAI(p *Player, rng *rand.Rand) {
+func (g *Game) runAI(p *Player) {
 	g.aiResearch(p)
 	g.aiDesigns(p)
 	g.aiProduction(p)
-	g.aiFleets(p, rng)
+	g.aiFleets(p)
 	g.aiTankers(p)
 	g.aiMiners(p)
 	g.aiStationUpgrades(p)
@@ -20,17 +19,28 @@ func (g *Game) runAI(p *Player, rng *rand.Rand) {
 }
 
 func (g *Game) aiResearch(p *Player) {
-	// Weighted round-robin: favor construction, weapons and propulsion.
-	weights := [NumFields]float64{1.0, 0.8, 0.9, 0.8, 1.2, 1.0}
-	best, bestV := 0, math.MaxFloat64
+	// Weighted round-robin by the persona's priorities.
+	per := aiPersonaFor(p)
+	best, bestV := -1, math.MaxFloat64
 	for i := 0; i < NumFields; i++ {
-		v := float64(p.Tech[i]) * weights[i]
+		v := float64(p.Tech[i]+1) / per.Research[i]
 		if p.Tech[i] < MaxTechLevel && v < bestV {
 			best, bestV = i, v
 		}
 	}
+	if best < 0 {
+		p.ResearchPct = 0 // nothing left to learn
+		return
+	}
 	p.Researching = best
-	p.ResearchPct = 30
+	p.ResearchPct = per.ResearchPct
+	if g.Turn < 25 {
+		p.ResearchPct /= 2 // grow the economy first
+	}
+	// An empire under attack puts everything into its fleet and defenses.
+	if len(g.aiThreats(p, g.aiVisibleEnemies(p))) > 0 {
+		p.ResearchPct = min(p.ResearchPct, 10)
+	}
 	g.aiProject(p)
 }
 
@@ -59,7 +69,7 @@ func (g *Game) aiProject(p *Player) {
 	}
 	p.Project = ""
 	doctrine := map[string]bool{}
-	for _, id := range aiDoctrines[p.ID%len(aiDoctrines)] {
+	for _, id := range aiDoctrines[aiPersonaFor(p).Doctrine] {
 		doctrine[id] = true
 	}
 	bestV := 0.0
@@ -105,7 +115,7 @@ func (g *Game) aiDesigns(p *Player) {
 		return float64(a.IdealWarp)+a.BattleSpeed > float64(b.IdealWarp)+b.BattleSpeed
 	})
 	doctrine := map[string]bool{}
-	for _, id := range aiDoctrines[p.ID%len(aiDoctrines)] {
+	for _, id := range aiDoctrines[aiPersonaFor(p).Doctrine] {
 		doctrine[id] = true
 	}
 	score := func(c *Component) float64 {
@@ -120,8 +130,9 @@ func (g *Game) aiDesigns(p *Player) {
 	shield := g.bestComponent(p, KindShield, func(a, b *Component) bool {
 		return float64(a.Shield)*(1+float64(a.Regen)/50) > float64(b.Shield)*(1+float64(b.Regen)/50)
 	})
-	// Best warship hull available.
-	var hull *Hull
+	// Best warship hull available; light-hull personas build one size down
+	// so they can field more ships.
+	var hulls []*Hull
 	for i := range Hulls {
 		h := &Hulls[i]
 		n := 0
@@ -130,9 +141,14 @@ func (g *Game) aiDesigns(p *Player) {
 				n++
 			}
 		}
-		if n > 0 && p.HasTech(h.Req) && (hull == nil || h.Armor > hull.Armor) {
-			hull = h
+		if n > 0 && p.HasTech(h.Req) {
+			hulls = append(hulls, h)
 		}
+	}
+	sort.Slice(hulls, func(i, j int) bool { return hulls[i].Armor < hulls[j].Armor })
+	hull := hulls[len(hulls)-1]
+	if aiPersonaFor(p).LightHulls && len(hulls) > 2 {
+		hull = hulls[len(hulls)-2]
 	}
 	slots := make([]string, len(hull.Slots))
 	gen := 0
@@ -296,7 +312,7 @@ func (g *Game) aiColonyTargets(p *Player) []*Planet {
 		if in == nil || in.Owner >= 0 || pl.Asteroid {
 			continue
 		}
-		if p.Habitability(in.Env) >= 15 {
+		if p.Habitability(in.Env) >= aiPersonaFor(p).MinHab {
 			out = append(out, pl)
 		}
 	}
@@ -304,6 +320,11 @@ func (g *Game) aiColonyTargets(p *Player) []*Planet {
 }
 
 func (g *Game) aiProduction(p *Player) {
+	per := aiPersonaFor(p)
+	threats := map[int]bool{}
+	for _, t := range g.aiThreats(p, g.aiVisibleEnemies(p)) {
+		threats[t.pl.ID] = true
+	}
 	scouts := g.aiCountShips(p, func(s DesignStats) bool { return s.Damage == 0 && !s.CanColonize && s.Cargo == 0 && !s.Tanker })
 	tankers := g.aiCountShips(p, func(s DesignStats) bool { return s.Tanker })
 	tanker := p.designByName("AI Tanker")
@@ -318,11 +339,11 @@ func (g *Game) aiProduction(p *Player) {
 	}
 	wantStations := 0
 	if g.Turn > 20 {
-		wantStations = min(4, len(g.aiStationSites(p)), 1+g.Turn/40)
+		wantStations = min(per.Stations, len(g.aiStationSites(p)), 1+g.Turn/40)
 	}
 	wantMiners := 0
 	if g.Turn > 8 {
-		wantMiners = min(4, (len(g.aiMineTargets(p))+1)/2)
+		wantMiners = min(per.Miners, (len(g.aiMineTargets(p))+1)/2)
 	}
 	// One tanker once the fleet goes to war, more as the empire spreads out,
 	// and another whenever a fleet is stranded.
@@ -354,16 +375,24 @@ func (g *Game) aiProduction(p *Player) {
 		if !hasKind[ItemAutoMines] {
 			q = append(q, QueueItem{Kind: ItemAutoMines, Count: 10})
 		}
-		if g.Turn > 20 && !hasKind[ItemAutoDefenses] && pl.Pop > 20000 {
-			q = append(q, QueueItem{Kind: ItemAutoDefenses, Count: 2})
+		switch {
+		case threats[pl.ID] && pl.Defenses < MaxDefenses:
+			// Under threat: rush defenses ahead of everything else.
+			if it := findQueue(pl, ItemDefense); it == nil {
+				pl.Queue = append([]QueueItem{{Kind: ItemDefense, Count: 5}}, pl.Queue...)
+			}
+		case g.Turn > per.DefenseTurn && !hasKind[ItemAutoDefenses] && (pl.Pop > 15000 || per.Defender && pl.Pop > 6000):
+			q = append(q, QueueItem{Kind: ItemAutoDefenses, Count: per.DefenseRate})
 		}
 		res := g.PlanetResources(pl)
 		if shipsQueued == 0 && res >= 25 {
 			switch {
-			case scouts < 3 && scout != nil && g.Turn < 30:
+			case threats[pl.ID] && res >= 40:
+				q = append(q, QueueItem{Kind: ItemShip, DesignID: warship.ID, Count: g.aiWarBatch(p, warship, res, per)})
+			case scouts < per.Scouts && scout != nil && g.Turn < 40:
 				q = append(q, QueueItem{Kind: ItemShip, DesignID: scout.ID, Count: 1})
 				scouts++
-			case colonizers < min(3, targets) && pl.Pop > 40000:
+			case colonizers < min(per.Colonizers, targets) && pl.Pop > per.ColonyPop:
 				q = append(q, QueueItem{Kind: ItemShip, DesignID: colonizer.ID, Count: 1})
 				colonizers++
 			case stationShip != nil && stations < wantStations && res >= 40:
@@ -375,8 +404,8 @@ func (g *Game) aiProduction(p *Player) {
 			case tanker != nil && tankers < wantTankers:
 				q = append(q, QueueItem{Kind: ItemShip, DesignID: tanker.ID, Count: 1})
 				tankers++
-			case g.Turn > 12 && res >= 40:
-				q = append(q, QueueItem{Kind: ItemShip, DesignID: warship.ID, Count: 1})
+			case g.Turn > per.WarTurn && res >= 40:
+				q = append(q, QueueItem{Kind: ItemShip, DesignID: warship.ID, Count: g.aiWarBatch(p, warship, res, per)})
 			}
 		}
 		if len(q) > 0 {
@@ -394,7 +423,7 @@ func (g *Game) aiProduction(p *Player) {
 	}
 }
 
-func (g *Game) aiFleets(p *Player, rng *rand.Rand) {
+func (g *Game) aiFleets(p *Player) {
 	targeted := map[int]bool{}
 	for _, f := range g.Fleets {
 		if f.Owner == p.ID && len(f.Waypoints) > 0 {
@@ -432,7 +461,16 @@ func (g *Game) aiFleets(p *Player, rng *rand.Rand) {
 				}
 			}
 			best := g.aiNearest(f, reachable, targeted, func(pl *Planet) float64 {
-				return float64(p.Habitability(p.Intel[pl.ID].Env))
+				v := float64(p.Habitability(p.Intel[pl.ID].Env))
+				// Worlds our warships hold (often ones they just emptied)
+				// are safe to settle.
+				for _, wf := range warFleets {
+					if dist(wf.X, wf.Y, pl.X, pl.Y) < 0.01 {
+						v += 60
+						break
+					}
+				}
+				return v
 			})
 			if best != nil {
 				targeted[best.ID] = true
@@ -456,87 +494,7 @@ func (g *Game) aiFleets(p *Player, rng *rand.Rand) {
 			}
 		}
 	}
-	// Warships: merge at home, then attack once strong enough. Fleets that
-	// can't make it home on their fuel refuel at the nearest friendly world, and
-	// strike from there if home is out of range.
-	if home != nil {
-		var atHome []*Fleet
-		for _, f := range warFleets {
-			if len(f.Waypoints) > 0 {
-				continue
-			}
-			if dist(f.X, f.Y, home.X, home.Y) < 0.01 {
-				atHome = append(atHome, f)
-				continue
-			}
-			pl := g.PlanetAt(f.X, f.Y)
-			if pl != nil && pl.Owner >= 0 && pl.Owner != p.ID {
-				continue // keep bombarding / besieging
-			}
-			fs := g.FleetStats(f)
-			switch {
-			case g.aiCanReach(f, fs, home.X, home.Y, false):
-				f.Waypoints = []Waypoint{{X: home.X, Y: home.Y, PlanetID: home.ID, Warp: fs.IdealWarp}}
-			case pl != nil && pl.Owner == p.ID:
-				g.aiLaunch(p, f, rng) // a forward base
-			default:
-				if dock := g.aiNearestOwn(p, f.X, f.Y); dock != nil {
-					f.Waypoints = []Waypoint{{X: dock.X, Y: dock.Y, PlanetID: dock.ID, Warp: fs.IdealWarp}}
-				}
-			}
-		}
-		for i := 1; i < len(atHome); i++ {
-			_ = g.mergeAI(atHome[0], atHome[i])
-		}
-		if len(atHome) > 0 {
-			g.aiLaunch(p, atHome[0], rng)
-		}
-	}
-}
-
-// aiLaunch sends a war fleet at friendly planet to attack once it is strong
-// enough, bringing a tanker if the nearest target is beyond its fuel range.
-func (g *Game) aiLaunch(p *Player, f *Fleet, rng *rand.Rand) {
-	fs := g.FleetStats(f)
-	if fs.Ships < 3+g.Turn/15 {
-		return
-	}
-	var enemies []*Planet
-	for _, pl := range g.Planets {
-		if in := p.Intel[pl.ID]; in != nil && in.Owner >= 0 && in.Owner != p.ID {
-			enemies = append(enemies, pl)
-		}
-	}
-	prefer := func(pl *Planet) float64 { return -float64(p.Intel[pl.ID].Defenses) * 3 }
-	if t := g.aiNearest(f, enemies, nil, prefer); t != nil && !g.aiCanReach(f, fs, t.X, t.Y, true) && !fs.Tanker {
-		for _, tf := range g.aiIdleTankers(p) {
-			if dist(tf.X, tf.Y, f.X, f.Y) < 0.01 && g.mergeAI(f, tf) == nil {
-				fs = g.FleetStats(f)
-				break
-			}
-		}
-	}
-	var inRange []*Planet
-	for _, pl := range enemies {
-		if g.aiCanReach(f, fs, pl.X, pl.Y, true) {
-			inRange = append(inRange, pl)
-		}
-	}
-	if t := g.aiNearest(f, inRange, nil, prefer); t != nil {
-		f.Waypoints = []Waypoint{{X: t.X, Y: t.Y, PlanetID: t.ID, Warp: fs.IdealWarp}}
-	} else if rng.Intn(4) == 0 {
-		// Patrol an owned world within range.
-		var own []*Planet
-		for _, pl := range g.Planets {
-			if pl.Owner == p.ID && g.aiCanReach(f, fs, pl.X, pl.Y, false) && dist(f.X, f.Y, pl.X, pl.Y) > 0.01 {
-				own = append(own, pl)
-			}
-		}
-		if len(own) > 0 {
-			t := own[rng.Intn(len(own))]
-			f.Waypoints = []Waypoint{{X: t.X, Y: t.Y, PlanetID: t.ID, Warp: fs.IdealWarp}}
-		}
-	}
+	g.aiWarships(p, home, warFleets)
 }
 
 // aiCanReach reports whether a fleet has the fuel to fly to (x, y) at its

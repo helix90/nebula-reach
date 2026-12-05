@@ -291,7 +291,7 @@ class GameUI {
       dl = ` · next turn in ${mins >= 60 ? Math.floor(mins / 60) + 'h ' : ''}${mins % 60}m`;
     }
     $('#tb-stats').textContent = `${t.planets} planets · ${fmt(t.pop)} pop · ${fmt(t.resources)} resources/turn · ${t.ships} ships${dl}`;
-    $('#tb-players').innerHTML = v.players.map((p) => `<span class="pl" title="${esc(p.name)}${p.isAI ? ' (AI)' : ''}${p.eliminated ? ' — eliminated' : ''}">
+    $('#tb-players').innerHTML = v.players.map((p) => `<span class="pl" title="${esc(p.name)}${p.isAI ? ` (AI ${esc(p.aiStyle || '')})` : ''}${p.eliminated ? ' — eliminated' : ''}">
       <span class="dot" style="background:${p.color};opacity:${p.eliminated ? 0.3 : 1}"></span>${p.isAI ? '🤖' : p.submitted ? '✓' : '…'}</span>`).join('');
     const btn = $('#btn-submit');
     btn.textContent = me.submitted ? 'Waiting… (undo)' : 'Submit turn';
@@ -1039,7 +1039,8 @@ class GameUI {
     const ps = [...this.view.players].sort((a, b) => b.score - a.score);
     el.innerHTML = `<h3>Scores</h3><table class="grid"><tr><th>Empire</th><th>Race</th><th>Score</th><th>Status</th></tr>
       ${ps.map((p) => `<tr><td><span class="dot" style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${p.color}"></span> ${esc(p.name)}${p.isAI ? ' 🤖' : ''}</td>
-      <td>${esc(raceName(p.archetype))}</td><td>${p.score}</td><td>${p.eliminated ? '<span class="bad">eliminated</span>' : p.isAI ? 'AI' : p.submitted ? 'submitted' : 'thinking'}</td></tr>`).join('')}</table>
+      <td>${esc(raceName(p.archetype))}</td><td>${p.score}</td><td>${p.eliminated ? '<span class="bad">eliminated</span>' : p.isAI ? `<span title="${esc(p.aiStyleDesc || '')}">AI · ${esc(p.aiStyle || '')}</span>` : p.submitted ? 'submitted' : 'thinking'}</td></tr>`).join('')}</table>
+      ${ps.some((p) => p.isAI) ? `<h4>Computer opponents</h4>${ps.filter((p) => p.isAI).map((p) => `<p style="font-size:12px"><b>${esc(p.name)}</b> · ${esc(p.aiStyle)}: <span class="muted">${esc(p.aiStyleDesc)}</span></p>`).join('')}` : ''}
       <p class="muted" style="font-size:12px">Eliminate every rival empire to win. Score counts planets, population, production, ships and technology.</p>`;
   }
 }

@@ -14,6 +14,9 @@ type PlayerSummary struct {
 	Submitted  bool   `json:"submitted"`
 	Eliminated bool   `json:"eliminated"`
 	Score      int    `json:"score"`
+	// AI players' strategy, e.g. "Warlord".
+	AIStyle     string `json:"aiStyle,omitempty"`
+	AIStyleDesc string `json:"aiStyleDesc,omitempty"`
 }
 
 type PlanetView struct {
@@ -166,8 +169,13 @@ type StationView struct {
 func (g *Game) Summary() []PlayerSummary {
 	out := make([]PlayerSummary, 0, len(g.Players))
 	for _, p := range g.Players {
-		out = append(out, PlayerSummary{ID: p.ID, Name: p.Name, Color: p.Color, IsAI: p.IsAI, IsHost: p.IsHost,
-			Archetype: CanonicalRaceID(p.Race.Archetype), Submitted: p.Submitted, Eliminated: p.Eliminated, Score: p.Score})
+		ps := PlayerSummary{ID: p.ID, Name: p.Name, Color: p.Color, IsAI: p.IsAI, IsHost: p.IsHost,
+			Archetype: CanonicalRaceID(p.Race.Archetype), Submitted: p.Submitted, Eliminated: p.Eliminated, Score: p.Score}
+		if p.IsAI {
+			per := aiPersonaFor(p)
+			ps.AIStyle, ps.AIStyleDesc = per.Style, per.Description
+		}
+		out = append(out, ps)
 	}
 	return out
 }

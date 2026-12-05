@@ -37,7 +37,7 @@ func (g *Game) GenerateTurn() {
 	g.Battles = nil
 	for _, p := range g.Players {
 		if p.IsAI && !p.Eliminated {
-			g.runAI(p, rng)
+			g.runAI(p)
 		}
 	}
 	g.moveFleets()
