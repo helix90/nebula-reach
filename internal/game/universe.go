@@ -83,6 +83,8 @@ func (g *Game) Start() error {
 		return errors.New("game already started")
 	}
 	rng := rand.New(rand.NewSource(g.Settings.Seed))
+	// Random styles use their own stream so they don't change the galaxy.
+	styleRng := rand.New(rand.NewSource(g.Settings.Seed ^ 0x57e1e))
 	for i := 0; i < g.Settings.NumAI && len(g.Players) < 8; i++ {
 		// Prefer races nobody has picked yet.
 		taken := map[string]bool{}
@@ -99,8 +101,21 @@ func (g *Game) Start() error {
 		if len(free) > 0 {
 			arch = free[rng.Intn(len(free))]
 		}
-		if _, err := g.AddPlayer(aiNames[i%len(aiNames)], arch, "", true); err != nil {
+		p, err := g.AddPlayer(aiNames[i%len(aiNames)], arch, "", true)
+		if err != nil {
 			return err
+		}
+		choice := AIStyleDefault
+		if i < len(g.Settings.AIStyles) {
+			choice = g.Settings.AIStyles[i]
+		}
+		switch {
+		case choice == AIStyleRandom:
+			p.AIStyle = AIStyleList[styleRng.Intn(len(AIStyleList))].ID
+		case aiPersonas[choice] != nil:
+			p.AIStyle = choice
+		default:
+			p.AIStyle = raceStyles[CanonicalRaceID(arch)]
 		}
 	}
 	if len(g.Players) < 1 {

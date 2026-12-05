@@ -18,6 +18,9 @@ type Settings struct {
 	NumAI      int    `json:"numAI"`
 	TurnHours  int    `json:"turnHours"` // 0 = no deadline
 	Seed       int64  `json:"seed"`
+	// AIStyles is the host's choice for each AI slot: "" for the race's own
+	// style, "random", or a style id.
+	AIStyles []string `json:"aiStyles,omitempty"`
 }
 
 type Game struct {
@@ -73,6 +76,7 @@ type Player struct {
 	Token       string         `json:"token"`
 	Color       string         `json:"color"`
 	IsAI        bool           `json:"isAI"`
+	AIStyle     string         `json:"aiStyle,omitempty"` // AI strategy id; "" = the race's own
 	IsHost      bool           `json:"isHost"`
 	Race        Race           `json:"race"`
 	Submitted   bool           `json:"submitted"`

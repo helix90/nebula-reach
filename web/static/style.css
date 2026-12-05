@@ -147,3 +147,10 @@ ul.tree li:not(.known) > .tnode > .grow { color: var(--muted); }
 .battle-controls .grow { flex: 1; }
 .battle-legend { font-size: 11px; padding: 0 14px 8px; }
 @media (max-width: 800px) { .battle-body { flex-direction: column; } .battle-side { width: auto; height: 35%; border-left: 0; border-top: 1px solid var(--line); } }
+
+/* AI style pickers on the create form */
+#ai-styles { display: flex; flex-direction: column; gap: 6px; }
+.ai-styles-head { display: flex; justify-content: space-between; align-items: center; color: var(--muted); }
+.form label.inline { flex-direction: row; align-items: center; gap: 6px; font-size: 13px; }
+.ai-slots { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 6px; }
+.form .ai-slot { font-size: 12px; gap: 2px; }

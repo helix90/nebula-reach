@@ -151,8 +151,12 @@ JavaScript client, and it runs on Fly.io.
   - Controls: play/pause, step, scrub, and speed. Keys: space, ← / →, Esc.
 
   Enemy designs appear only by their hull type.
-- **AI opponents** that explore, colonize, research, design ships and attack. Each
-  race plays its own strategy (shown in the Scores tab):
+- **AI opponents** that explore, colonize, research, design ships and attack. When
+  creating a game the host picks a style for each AI slot (or uses **Set all**):
+  **Race default** (each race plays its own style, listed below), **Random** (picked
+  when the game starts) or any specific style. AI races are still assigned at start,
+  so a Warlord-style AI may turn out to be Lyrran. Each AI's style is shown in the
+  Scores tab. The styles, and the race that plays each by default:
 
   | Race | Style | How it plays |
   |---|---|---|

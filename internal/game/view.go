@@ -118,11 +118,12 @@ type Catalog struct {
 	Minerals   [NumMinerals]string  `json:"minerals"`
 	EnvNames   [NumEnv]string       `json:"envNames"`
 	Archetypes []Archetype          `json:"archetypes"`
+	AIStyles   []AIStyleInfo        `json:"aiStyles"`
 }
 
 func GetCatalog() Catalog {
 	return Catalog{Hulls: Hulls, Components: Components, Installs: InstallationCosts, Fields: FieldNames,
-		Minerals: MineralNames, EnvNames: EnvNames, Archetypes: Archetypes}
+		Minerals: MineralNames, EnvNames: EnvNames, Archetypes: Archetypes, AIStyles: aiStyleInfos()}
 }
 
 type GameView struct {
@@ -334,4 +335,20 @@ func (g *Game) ViewFor(p *Player) GameView {
 		v.Fleets = append(v.Fleets, fv)
 	}
 	return v
+}
+
+// AIStyleInfo describes an AI strategy for players choosing one.
+type AIStyleInfo struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Race        string `json:"race"` // the race that plays it by default
+}
+
+func aiStyleInfos() []AIStyleInfo {
+	var out []AIStyleInfo
+	for _, a := range AIStyleList {
+		out = append(out, AIStyleInfo{a.ID, a.Style, a.Description, a.Race})
+	}
+	return out
 }

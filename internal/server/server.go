@@ -343,15 +343,25 @@ func cleanName(s string, def string) string {
 func (s *Server) createGame(w http.ResponseWriter, r *http.Request) {
 	var b struct {
 		joinReq
-		Name       string `json:"name"`
-		Size       string `json:"size"`
-		MaxPlayers int    `json:"maxPlayers"`
-		NumAI      int    `json:"numAI"`
-		TurnHours  int    `json:"turnHours"`
+		Name       string   `json:"name"`
+		Size       string   `json:"size"`
+		MaxPlayers int      `json:"maxPlayers"`
+		NumAI      int      `json:"numAI"`
+		TurnHours  int      `json:"turnHours"`
+		AIStyles   []string `json:"aiStyles"`
 	}
 	if err := decodeBody(r, &b); err != nil {
 		writeErr(w, err)
 		return
+	}
+	if len(b.AIStyles) > 7 {
+		b.AIStyles = b.AIStyles[:7]
+	}
+	for _, st := range b.AIStyles {
+		if !game.ValidAIStyle(st) {
+			writeErr(w, errors.New("unknown AI style: "+st))
+			return
+		}
 	}
 	if b.NumAI < 0 || b.NumAI > 7 {
 		writeErr(w, errors.New("AI players must be 0-7"))
@@ -369,7 +379,7 @@ func (s *Server) createGame(w http.ResponseWriter, r *http.Request) {
 		b.MaxPlayers = 8 - b.NumAI
 	}
 	g := game.NewGame(randomHex(6), cleanName(b.Name, "New Galaxy"), game.Settings{
-		Size: b.Size, MaxPlayers: b.MaxPlayers, NumAI: b.NumAI, TurnHours: b.TurnHours})
+		Size: b.Size, MaxPlayers: b.MaxPlayers, NumAI: b.NumAI, TurnHours: b.TurnHours, AIStyles: b.AIStyles})
 	tok := randomHex(16)
 	p, err := g.AddPlayer(cleanName(b.PlayerName, "Player"), b.Archetype, tok, false)
 	if err != nil {

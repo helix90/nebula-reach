@@ -1084,7 +1084,7 @@ func aiDuel(t *testing.T, a, b string) *Game {
 func TestEveryRaceHasAnAIPersona(t *testing.T) {
 	styles := map[string]bool{}
 	for _, a := range Archetypes {
-		per := aiPersonas[a.ID]
+		per := aiPersonas[raceStyles[a.ID]]
 		if per == nil {
 			t.Fatalf("no AI persona for %s", a.ID)
 		}
@@ -1208,5 +1208,55 @@ func TestAIDefendsAndRetreats(t *testing.T) {
 	g.aiFleets(me)
 	if len(strike.Waypoints) > 0 {
 		t.Fatalf("fleet should not attack a fortress it can't beat, orders %+v", strike.Waypoints)
+	}
+}
+
+func TestHostPicksAIStyles(t *testing.T) {
+	g := NewGame("t", "Styles", Settings{Size: "small", MaxPlayers: 1, NumAI: 4, Seed: 11,
+		AIStyles: []string{"warlord", "", AIStyleRandom}})
+	if _, err := g.AddPlayer("Host", "solari", "tok", false); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.Start(); err != nil {
+		t.Fatal(err)
+	}
+	ais := g.Players[1:]
+	if ais[0].AIStyle != "warlord" {
+		t.Fatalf("picked style = %q", ais[0].AIStyle)
+	}
+	if want := raceStyles[ais[1].Race.Archetype]; ais[1].AIStyle != want {
+		t.Fatalf("default style = %q, want the race's %q", ais[1].AIStyle, want)
+	}
+	if aiPersonas[ais[2].AIStyle] == nil {
+		t.Fatalf("random style %q is not a real style", ais[2].AIStyle)
+	}
+	if want := raceStyles[ais[3].Race.Archetype]; ais[3].AIStyle != want {
+		t.Fatalf("slots without a choice use the race's style: %q, want %q", ais[3].AIStyle, want)
+	}
+	// The chosen style drives the AI and shows in the view.
+	if aiPersonaFor(ais[0]).Style != "Warlord" {
+		t.Fatal("chosen style not used")
+	}
+	for _, ps := range g.ViewFor(g.Players[0]).Players {
+		if ps.ID == ais[0].ID && ps.AIStyle != "Warlord" {
+			t.Fatalf("view shows %q", ps.AIStyle)
+		}
+	}
+	// Random styles don't change the galaxy itself.
+	h := NewGame("t", "Styles", Settings{Size: "small", MaxPlayers: 1, NumAI: 4, Seed: 11})
+	h.AddPlayer("Host", "solari", "tok", false)
+	h.Start()
+	for i := range g.Planets {
+		if g.Planets[i].X != h.Planets[i].X || g.Planets[i].Env != h.Planets[i].Env {
+			t.Fatal("AI style choices changed the galaxy")
+		}
+	}
+	// Games saved before styles existed fall back to the race's style.
+	ais[1].AIStyle = ""
+	if aiPersonaFor(ais[1]).ID != raceStyles[CanonicalRaceID(ais[1].Race.Archetype)] {
+		t.Fatal("legacy fallback broken")
+	}
+	if ValidAIStyle("pacifist") || !ValidAIStyle("raider") || !ValidAIStyle(AIStyleRandom) || !ValidAIStyle("") {
+		t.Fatal("ValidAIStyle")
 	}
 }

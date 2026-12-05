@@ -85,11 +85,13 @@ async function renderLobby() {
   const showDesc = () => ($('.arch-desc', form).innerHTML = raceCard(archSel.value));
   archSel.onchange = showDesc;
   showDesc();
+  renderAIStyles(form);
   form.onsubmit = async (e) => {
     e.preventDefault();
     const fd = new FormData(form);
     const body = Object.fromEntries(fd);
     ['maxPlayers', 'numAI', 'turnHours'].forEach((k) => (body[k] = parseInt(body[k], 10) || 0));
+    body.aiStyles = $$('#ai-styles .ai-slot select', form).map((s) => s.value);
     try {
       const r = await api('POST', '/games', body);
       Tokens.set(r.gameId, { token: r.token, playerId: r.playerId });
@@ -130,6 +132,43 @@ async function renderLobby() {
     <button class="join">Join</button></div>`).join('')
     : '<p class="muted">No open games. Create one!</p>';
   $$('#open-games .join').forEach((b) => (b.onclick = () => showJoinForm(b.closest('.item'), b.closest('.item').dataset.id)));
+}
+
+// ---------- AI style pickers on the create form ----------
+const styleById = (id) => catalog.aiStyles.find((s) => s.id === id);
+const aiChoiceName = (v) => (v === 'random' ? 'Random' : v ? styleById(v).name : 'Race default');
+const aiChoiceDesc = (v) => v === 'random' ? 'A style picked at random when the game starts. You find out which in the Scores tab.'
+  : v ? `${styleById(v).description} (${raceName(styleById(v).race)}'s own style.)`
+  : "Each AI plays its race's own style.";
+const aiStyleOptions = (sel) => [['', 'Race default'], ['random', 'Random'], ...catalog.aiStyles.map((s) => [s.id, s.name])]
+  .map(([v, n]) => `<option value="${v}" ${v === sel ? 'selected' : ''}>${esc(n)}</option>`).join('');
+
+function renderAIStyles(form) {
+  const box = $('#ai-styles', form);
+  const numAI = $('input[name=numAI]', form);
+  const kept = [];
+  const draw = () => {
+    $$('.ai-slot select', box).forEach((s, i) => (kept[i] = s.value));
+    const n = Math.max(0, Math.min(7, parseInt(numAI.value, 10) || 0));
+    if (!n) { box.innerHTML = ''; return; }
+    box.innerHTML = `<div class="ai-styles-head"><span>AI styles</span>
+        <label class="inline">Set all <select class="ai-all">${aiStyleOptions(null)}</select></label></div>
+      <div class="ai-slots">${Array.from({ length: n }, (_, i) => `<label class="ai-slot">AI ${i + 1}
+        <select title="${esc(aiChoiceDesc(kept[i] || ''))}">${aiStyleOptions(kept[i] || '')}</select></label>`).join('')}</div>
+      <div class="muted ai-style-desc" style="font-size:12px"></div>`;
+    const desc = $('.ai-style-desc', box);
+    const allSel = $('.ai-all', box);
+    allSel.selectedIndex = -1;
+    const show = (v) => (desc.textContent = `${aiChoiceName(v)}: ${aiChoiceDesc(v)}`);
+    show(kept[0] || '');
+    $$('.ai-slot select', box).forEach((s) => (s.onchange = () => { s.title = aiChoiceDesc(s.value); show(s.value); allSel.selectedIndex = -1; }));
+    allSel.onchange = () => {
+      $$('.ai-slot select', box).forEach((s) => { s.value = allSel.value; s.title = aiChoiceDesc(s.value); });
+      show(allSel.value);
+    };
+  };
+  numAI.addEventListener('input', draw);
+  draw();
 }
 
 function showJoinForm(container, gameId) {
@@ -257,6 +296,7 @@ class GameUI {
     if (v.status === 'lobby') {
       html += `<p>Waiting for players. Share this link: <br><code>${esc(location.href)}</code></p></header>
       <div class="card"><h2>Players (${v.players.length} joined, ${v.settings.maxPlayers} human seats, ${v.settings.numAI} AI to be added)</h2>
+      ${v.settings.numAI ? `<p class="muted" style="font-size:13px">AI styles: ${Array.from({ length: v.settings.numAI }, (_, i) => esc(aiChoiceName((v.settings.aiStyles || [])[i] || ''))).join(', ')}</p>` : ''}
       <div class="list">${v.players.map((p) => `<div class="item"><span class="dot" style="background:${p.color};width:12px;height:12px;border-radius:50%"></span>
       <div class="grow">${esc(p.name)} ${p.isHost ? '<span class="muted">(host)</span>' : ''}</div><span class="muted">${esc(raceName(p.archetype))}</span></div>`).join('')}</div>`;
       if (isHost) html += `<p><button id="btn-start" class="primary">Start game</button> <button id="btn-del" class="danger">Delete game</button></p>`;
