@@ -52,7 +52,12 @@ JavaScript client, and it runs on Fly.io.
   ```
 - **Ship design.** Fill hull slots with engines, weapons, shields, armor, scanners,
   targeting computers, fuel cells, cargo pods and colony modules. The designer shows
-  range, battle speed, shield regeneration and targeting.
+  range, battle speed, shield regeneration and targeting. Slots are grouped by type,
+  each with a **Set all** picker, and part lists are sorted best first. **Quick fill**
+  buttons (Warship, Gunship, Armored, Freighter, Clear) fill a hull in one click,
+  switching hulls keeps the parts you chose, and unnamed designs are named
+  "<Hull> Mk N". **Upgrade** on an older design loads it into the designer with the
+  best parts you now have (same weapon class and fuel type) under a new mark.
 - **Fleets.** Waypoints with per-leg warp speed (distance per turn = warp²) and tasks
   (colonize, unload/invade, load minerals or colonists, mine/collect, build station). Fleets can split, merge and
   transfer cargo. Tick **↻ Repeat orders** to send a fleet round its waypoints again

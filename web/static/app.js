@@ -1129,44 +1129,179 @@ class GameUI {
   panelDesigns(el) {
     const me = this.me;
     const has = (req) => me.tech[req.field] >= req.level;
-    const availSet = new Set(me.available);
-    const usable = (c) => availSet.has(c.id);
-    if (!this.designDraft) this.designDraft = { name: '', hull: 'corvette', slots: hullById('corvette').slots.map(() => '') };
+    const usable = this.usableParts();
+    if (!this.designDraft) this.designDraft = this.newDraft('corvette');
     const d = this.designDraft;
     const hull = hullById(d.hull);
-    let h = `<h3>Ship designs</h3><table class="grid"><tr><th>Name</th><th>Hull</th><th>Stats</th><th></th></tr>
-      ${me.designs.map((x) => `<tr><td>${esc(x.name)}</td><td>${esc(hullById(x.hull).name)}</td>
+    const showAll = this.showAllDesigns;
+    const designs = showAll ? me.designs : me.designs.slice(-8);
+    let h = `<h3>Ship designs <span class="muted" style="font-size:12px;font-weight:400">${me.designs.length}</span></h3>
+      <table class="grid designs-list"><tr><th>Name</th><th>Stats</th><th></th></tr>
+      ${designs.map((x) => `<tr><td><b>${esc(x.name)}</b><div class="muted" style="font-size:11px">${esc(hullById(x.hull).name)}</div></td>
       <td class="muted" style="font-size:12px">W${x.stats.idealWarp}/${x.stats.maxWarp} · ${x.stats.damage} dmg${x.stats.range ? ' @' + x.stats.range : ''} · spd ${x.stats.speed} · ${x.stats.armor}+${x.stats.shield} hp${x.stats.engines ? (x.stats.ramscoop ? ' · ramscoop' : ` · ${x.stats.fuelRange} ly range`) : ''}${x.stats.tanker ? ` · tanker ${x.stats.fuel} mg` : ''}${x.stats.mining ? ` · ⛏ ${x.stats.mining}` : ''}${x.stats.station ? ' · 🛰 station kit' : ''}${x.stats.cargo ? ' · ' + x.stats.cargo + ' kT' : ''}${x.stats.canColonize ? ' · colony' : ''}<br>${costStr(x.stats.cost)}</td>
-      <td><button class="small" data-copy="${x.id}" title="Copy into designer">Copy</button> <button class="small danger" data-del="${x.id}">✕</button></td></tr>`).join('')}</table>`;
-    h += `<h4>Designer</h4><div class="form">
-      <label>Name <input id="d-name" maxlength="40" value="${esc(d.name)}"></label>
-      <label>Hull <select id="d-hull">${catalog.hulls.map((x) => `<option value="${x.id}" ${x.id === d.hull ? 'selected' : ''} ${has(x.req) ? '' : 'disabled'}>${esc(x.name)}${has(x.req) ? '' : ` (needs ${catalog.fields[x.req.field]} ${x.req.level})`}</option>`).join('')}</select></label>
-      <div>${hull.slots.map((cat, i) => {
-        const opts = catalog.components.filter((c) => slotAccepts(cat, c.kind) && usable(c));
-        return `<div class="slot"><span class="cat">${cat}</span><select data-slot="${i}"><option value="">— empty —</option>
-          ${opts.map((c) => `<option value="${c.id}" ${d.slots[i] === c.id ? 'selected' : ''}>${c.race ? '★ ' : ''}${esc(c.name)} ${compSummary(c)}</option>`).join('')}</select></div>`;
-      }).join('')}</div>
-      <div id="d-stats" class="muted"></div>
-      <button id="d-save" class="primary">Save design</button></div>`;
+      <td style="white-space:nowrap">${this.canUpgrade(x) ? `<button class="small primary" data-upgrade-design="${x.id}" title="Copy into the designer with the best parts you now have">Upgrade</button> ` : ''}<button class="small" data-copy="${x.id}" title="Copy into designer">Copy</button> <button class="small danger" data-del="${x.id}" title="Delete design">✕</button></td></tr>`).join('')}</table>
+      ${me.designs.length > 8 ? `<button class="small" id="d-all">${showAll ? 'Show recent only' : `Show all ${me.designs.length} designs`}</button>` : ''}`;
+
+    // Designer.
+    const counts = {};
+    hull.slots.forEach((c) => (counts[c] = (counts[c] || 0) + 1));
+    const slotSummary = (x) => Object.entries(x.slots.reduce((a, c) => ((a[c] = (a[c] || 0) + 1), a), {})).map(([c, n]) => `${n} ${c}`).join(', ');
+    h += `<h4 id="designer">Designer</h4><div class="form designer">
+      <div class="row"><label style="flex:2">Hull <select id="d-hull">${catalog.hulls.map((x) => `<option value="${x.id}" ${x.id === d.hull ? 'selected' : ''} ${has(x.req) ? '' : 'disabled'}>${esc(x.name)} — ${slotSummary(x)}${has(x.req) ? '' : ` (needs ${catalog.fields[x.req.field]} ${x.req.level})`}</option>`).join('')}</select></label>
+        <label style="flex:1">Name <input id="d-name" maxlength="40" value="${esc(d.name)}" placeholder="${esc(this.autoName(d.hull))}"></label></div>
+      <div class="muted" style="font-size:12px">${esc(hull.name)}: ${hull.armor} armor, ${hull.fuel} fuel${hull.cargo ? `, ${hull.cargo} kT cargo` : ''}, ${hull.mass} kT. Switching hulls keeps the parts you have chosen where they fit.</div>
+      <div class="row presets"><span class="muted" style="font-size:12px">Quick fill:</span>
+        <button class="small" data-preset="warship" title="Best engine and weapons; armor and shields alternating in general slots">Warship</button>
+        <button class="small" data-preset="gunship" title="Weapons in every slot that takes them">Gunship</button>
+        <button class="small" data-preset="armored" title="Best engine and weapons; armor in every general slot">Armored</button>
+        <button class="small" data-preset="freighter" title="Best engine; cargo pods in every slot that takes them">Freighter</button>
+        <button class="small" data-preset="clear" title="Empty every slot except engines">Clear</button></div>
+      ${SLOT_ORDER.filter((cat) => counts[cat]).map((cat) => {
+        const idx = hull.slots.map((c, i) => (c === cat ? i : -1)).filter((i) => i >= 0);
+        const opts = this.partOptions(cat, usable);
+        const same = idx.every((i) => d.slots[i] === d.slots[idx[0]]) ? d.slots[idx[0]] : null;
+        return `<div class="slot-group"><div class="slot-head"><span class="cat">${SLOT_NAMES[cat]} ×${idx.length}</span>
+            ${idx.length > 1 ? `<label class="inline">Set all <select data-setall="${cat}">${this.partSelect(opts, same, true)}</select></label>` : ''}</div>
+          <div class="slot-grid">${idx.map((i) => `<select data-slot="${i}" title="${SLOT_NAMES[cat]} slot ${i + 1}">${this.partSelect(opts, d.slots[i], false)}</select>`).join('')}</div></div>`;
+      }).join('')}
+      <div id="d-stats" class="design-stats muted"></div>
+      <div class="row"><button id="d-save" class="primary">Save design</button><button id="d-reset" class="small">Start over</button></div></div>`;
     el.innerHTML = h;
+
     $('#d-name', el).oninput = (e) => (d.name = e.target.value);
-    $('#d-hull', el).onchange = (e) => { d.hull = e.target.value; d.slots = hullById(d.hull).slots.map(() => ''); this.renderPanel(); };
-    $$('[data-slot]', el).forEach((s) => (s.onchange = () => { d.slots[+s.dataset.slot] = s.value; this.previewDesign(); }));
+    $('#d-hull', el).onchange = (e) => { this.switchHull(e.target.value); this.renderPanel(); };
+    $$('[data-slot]', el).forEach((sel) => (sel.onchange = () => { d.slots[+sel.dataset.slot] = sel.value; this.renderPanel(); }));
+    $$('[data-setall]', el).forEach((sel) => (sel.onchange = () => {
+      if (sel.value === '__mixed') return;
+      hull.slots.forEach((c, i) => { if (c === sel.dataset.setall) d.slots[i] = sel.value; });
+      this.renderPanel();
+    }));
+    $$('[data-preset]', el).forEach((b) => (b.onclick = () => { this.applyPreset(b.dataset.preset); this.renderPanel(); }));
+    $('#d-reset', el).onclick = () => { this.designDraft = this.newDraft(d.hull); this.renderPanel(); };
+    if ($('#d-all', el)) $('#d-all', el).onclick = () => { this.showAllDesigns = !showAll; this.renderPanel(); };
     $('#d-save', el).onclick = async () => {
-      if (await this.act('POST', '/designs', { name: d.name, hull: d.hull, slots: d.slots }, 'Design saved')) {
-        this.designDraft = null; this.renderPanel();
+      const name = d.name.trim() || this.autoName(d.hull);
+      if (await this.act('POST', '/designs', { name, hull: d.hull, slots: d.slots }, `Design "${name}" saved`)) {
+        this.designDraft = this.newDraft(d.hull); this.renderPanel();
       }
     };
     $$('[data-del]', el).forEach((b) => (b.onclick = () => { if (confirm('Delete this design?')) this.act('DELETE', `/designs/${b.dataset.del}`); }));
-    $$('[data-copy]', el).forEach((b) => (b.onclick = () => {
-      const x = this.design(+b.dataset.copy);
-      this.designDraft = { name: x.name + ' II', hull: x.hull, slots: [...x.slots] };
+    const load = (x, slots, name) => {
+      this.designDraft = { name, hull: x.hull, slots };
       this.renderPanel();
+      $('#designer', el).scrollIntoView({ block: 'start', behavior: 'smooth' });
+    };
+    $$('[data-copy]', el).forEach((b) => (b.onclick = () => { const x = this.design(+b.dataset.copy); load(x, [...x.slots], x.name + ' II'); }));
+    $$('[data-upgrade-design]', el).forEach((b) => (b.onclick = () => {
+      const x = this.design(+b.dataset.upgradeDesign);
+      load(x, x.slots.map((id) => this.bestLike(id) || id), nextMark(x.name));
+      toast('Upgraded parts loaded into the designer: check and save');
     }));
     this.previewDesign();
   }
 
-  async previewDesign() {
+  // ---- designer helpers ----
+  usableParts() {
+    const avail = new Set(this.me.available);
+    return catalog.components.filter((c) => avail.has(c.id));
+  }
+
+  newDraft(hullId) {
+    const hull = hullById(hullId);
+    const eng = this.bestOf(this.usableParts().filter((c) => c.kind === 'engine' && !c.ramscoop)) || this.bestOf(this.usableParts().filter((c) => c.kind === 'engine'));
+    return { name: '', hull: hullId, slots: hull.slots.map((c) => (c === 'engine' && eng ? eng.id : '')) };
+  }
+
+  // autoName suggests "<Hull> Mk N" for the next design on a hull.
+  autoName(hullId) {
+    const base = hullById(hullId).name;
+    const taken = new Set(this.me.designs.map((x) => x.name.toLowerCase()));
+    for (let n = 1; ; n++) if (!taken.has(`${base} mk ${n}`.toLowerCase())) return `${base} Mk ${n}`;
+  }
+
+  bestOf(list) { return list.slice().sort((a, b) => partScore(b) - partScore(a))[0]; }
+
+  // bestLike returns the best usable part that does the same job as id: same
+  // kind, and for weapons the same class, for engines the same fuel type.
+  bestLike(id) {
+    const c = compById(id);
+    if (!c) return null;
+    const same = this.usableParts().filter((x) => x.kind === c.kind &&
+      (c.kind !== 'weapon' || x.class === c.class) && (c.kind !== 'engine' || !!x.ramscoop === !!c.ramscoop) &&
+      (c.kind !== 'fuel' || !!x.refuel === !!c.refuel));
+    const best = this.bestOf(same);
+    return best && partScore(best) > partScore(c) ? best.id : null;
+  }
+
+  canUpgrade(x) { return x.slots.some((id) => id && this.bestLike(id)); }
+
+  // partOptions lists the parts a slot category accepts, grouped by kind and
+  // best first.
+  partOptions(cat, usable) {
+    const kinds = {};
+    for (const c of usable) if (slotAccepts(cat, c.kind)) (kinds[c.kind] = kinds[c.kind] || []).push(c);
+    return KIND_ORDER.filter((k) => kinds[k]).map((k) => [k, kinds[k].sort((a, b) => partScore(b) - partScore(a))]);
+  }
+
+  partSelect(groups, selected, setAll) {
+    const opt = (c) => `<option value="${c.id}" ${selected === c.id ? 'selected' : ''}>${c.race ? '★ ' : ''}${esc(c.name)} ${compSummary(c)}</option>`;
+    const body = groups.length === 1 ? groups[0][1].map(opt).join('')
+      : groups.map(([k, list]) => `<optgroup label="${KIND_NAMES[k] || k}">${list.map(opt).join('')}</optgroup>`).join('');
+    return (setAll && selected === null ? '<option value="__mixed" selected>— mixed —</option>' : '') +
+      `<option value="" ${selected === '' ? 'selected' : ''}>— empty —</option>${body}`;
+  }
+
+  // switchHull moves the chosen parts onto a new hull, slot type by slot type.
+  switchHull(hullId) {
+    const d = this.designDraft;
+    const old = hullById(d.hull);
+    const pools = {};
+    old.slots.forEach((c, i) => { if (d.slots[i]) (pools[c] = pools[c] || []).push(d.slots[i]); });
+    const fresh = this.newDraft(hullId);
+    const hull = hullById(hullId);
+    d.slots = hull.slots.map((c, i) => {
+      const pool = pools[c] || [];
+      if (pool.length) return pool.length > 1 ? pool.shift() : pool[0];
+      return fresh.slots[i];
+    });
+    d.hull = hullId;
+  }
+
+  applyPreset(kind) {
+    const d = this.designDraft;
+    const hull = hullById(d.hull);
+    const parts = this.usableParts();
+    const best = (k, pred = () => true) => this.bestOf(parts.filter((c) => c.kind === k && pred(c)));
+    const engine = best('engine', (c) => !c.ramscoop) || best('engine');
+    const weapon = best('weapon'), armor = best('armor'), shield = best('shield'), pod = best('cargo');
+    let gen = 0;
+    d.slots = hull.slots.map((cat, i) => {
+      if (cat === 'engine') return engine ? engine.id : '';
+      const keep = kind === 'clear' ? '' : d.slots[i];
+      switch (kind) {
+        case 'clear': return '';
+        case 'freighter': return (cat === 'cargo' || cat === 'colony' || cat === 'general') && pod ? pod.id : keep;
+        case 'gunship': if ((cat === 'weapon' || cat === 'general') && weapon) return weapon.id; break;
+        default:
+          if (cat === 'weapon' && weapon) return weapon.id;
+          if (cat === 'general') {
+            const useShield = kind === 'warship' && shield && gen % 2 === 1;
+            gen++;
+            const pick = useShield ? shield : armor;
+            if (pick) return pick.id;
+          }
+      }
+      if ((cat === 'cargo' || cat === 'colony') && pod) return pod.id;
+      return keep;
+    });
+  }
+
+  previewDesign() {
+    clearTimeout(this._previewTimer);
+    this._previewTimer = setTimeout(() => this.doPreviewDesign(), 120);
+  }
+
+  async doPreviewDesign() {
     const d = this.designDraft;
     try {
       const r = await this.call('POST', '/designs/preview', { name: d.name || 'x', hull: d.hull, slots: d.slots });
@@ -1249,3 +1384,36 @@ const ASTEROID_ROCKS = [[-4, -1, 1.8], [2, -3, 1.4], [4, 2, 2], [-1, 3, 1.3], [0
 
 // Station drill tiers by refit count.
 const STATION_DRILLS = ['Basic', 'Strip Miner', 'Deep Core', 'Gravitic'];
+
+// ---- ship designer data ----
+const SLOT_ORDER = ['engine', 'weapon', 'general', 'cargo', 'colony'];
+const SLOT_NAMES = { engine: 'Engine', weapon: 'Weapon', general: 'General', cargo: 'Cargo', colony: 'Colony' };
+const KIND_ORDER = ['engine', 'weapon', 'armor', 'shield', 'computer', 'scanner', 'fuel', 'cargo', 'colony', 'mining', 'station'];
+const KIND_NAMES = { engine: 'Engines', weapon: 'Weapons', armor: 'Armor', shield: 'Shields', computer: 'Computers', scanner: 'Scanners',
+  fuel: 'Fuel', cargo: 'Cargo', colony: 'Colony', mining: 'Mining', station: 'Station' };
+
+// partScore ranks parts of one kind, best first.
+function partScore(c) {
+  switch (c.kind) {
+    case 'engine': return c.idealWarp * 10 + (c.battleSpeed || 0) - (c.ramscoop ? 0.5 : 0) - (c.fuelEff || 100) / 1000;
+    case 'weapon': return (c.damage || 0) * (c.accuracy ? c.accuracy / 100 : 1) * (1 + 0.15 * (c.range || 0));
+    case 'armor': return c.armor || 0;
+    case 'shield': return (c.shield || 0) * (1 + (c.regen || 0) / 50);
+    case 'scanner': return (c.scan || 0) + (c.targeting || 0);
+    case 'computer': return c.targeting || 0;
+    case 'fuel': return c.fuel || 0;
+    case 'cargo': case 'colony': return c.cargo || 0;
+    case 'mining': case 'station': return c.mining || 0;
+  }
+  return 0;
+}
+
+// nextMark turns "Hammer" into "Hammer II", and "Hammer II" into "Hammer III".
+function nextMark(name) {
+  const rom = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
+  const m = name.match(/^(.*) (I|II|III|IV|V|VI|VII|VIII|IX|X)$/);
+  if (m && rom.indexOf(m[2]) < rom.length - 1) return `${m[1]} ${rom[rom.indexOf(m[2]) + 1]}`;
+  const mk = name.match(/^(.*) Mk (\d+)$/);
+  if (mk) return `${mk[1]} Mk ${+mk[2] + 1}`;
+  return name + ' II';
+}

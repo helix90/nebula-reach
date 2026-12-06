@@ -169,3 +169,17 @@ ul.tree li:not(.known) > .tnode > .grow { color: var(--muted); }
 .ai-slots { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 6px; }
 .form .ai-slot { font-size: 12px; gap: 2px; }
 ul.tree li.ready > .tnode > .grow, ul.tree li.current > .tnode > .grow { color: var(--text); }
+
+/* Ship designer */
+.designer .slot-group { border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; }
+.designer .slot-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
+.designer .slot-head .cat { font-size: 12px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: 1px; }
+.designer .slot-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 4px; }
+.designer .slot-grid select { width: 100%; font-size: 12px; }
+.designer .presets { gap: 4px; }
+.design-stats { position: sticky; bottom: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; font-size: 12px; z-index: 1; }
+.designs-list td { vertical-align: top; }
+.designer .slot-head { gap: 8px; }
+.designer .slot-head .cat { white-space: nowrap; }
+.designer .slot-head label.inline { display: flex; flex-direction: row; align-items: center; gap: 6px; font-size: 12px; white-space: nowrap; min-width: 0; flex: 1; justify-content: flex-end; }
+.designer .slot-head label.inline select { min-width: 0; max-width: 100%; flex: 1; font-size: 12px; }
