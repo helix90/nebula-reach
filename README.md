@@ -58,6 +58,11 @@ JavaScript client, and it runs on Fly.io.
   switching hulls keeps the parts you chose, and unnamed designs are named
   "<Hull> Mk N". **Upgrade** on an older design loads it into the designer with the
   best parts you now have (same weapon class and fuel type) under a new mark.
+  Every part in the slot lists shows its mass and battle-speed cost (mass ÷ engines
+  ÷ 250); engines show the battle speed the ship would have with them. The stats box
+  breaks mass into hull and parts and explains the battle speed. Mass also sets fuel
+  use: 0.5 mg per light-year per 100 kT at the efficient warp, times the engine's
+  fuel rating, rising steeply above it.
 - **Fleets.** Waypoints with per-leg warp speed (distance per turn = warp²) and tasks
   (colonize, unload/invade, load minerals or colonists, mine/collect, build station). Fleets can split, merge and
   transfer cargo. Tick **↻ Repeat orders** to send a fleet round its waypoints again

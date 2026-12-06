@@ -1161,8 +1161,8 @@ class GameUI {
         const opts = this.partOptions(cat, usable);
         const same = idx.every((i) => d.slots[i] === d.slots[idx[0]]) ? d.slots[idx[0]] : null;
         return `<div class="slot-group"><div class="slot-head"><span class="cat">${SLOT_NAMES[cat]} ×${idx.length}</span>
-            ${idx.length > 1 ? `<label class="inline">Set all <select data-setall="${cat}">${this.partSelect(opts, same, true)}</select></label>` : ''}</div>
-          <div class="slot-grid">${idx.map((i) => `<select data-slot="${i}" title="${SLOT_NAMES[cat]} slot ${i + 1}">${this.partSelect(opts, d.slots[i], false)}</select>`).join('')}</div></div>`;
+            ${idx.length > 1 ? `<label class="inline">Set all <select data-setall="${cat}">${this.partSelect(opts, same, true, idx)}</select></label>` : ''}</div>
+          <div class="slot-grid">${idx.map((i) => `<select data-slot="${i}" title="${SLOT_NAMES[cat]} slot ${i + 1}">${this.partSelect(opts, d.slots[i], false, [i])}</select>`).join('')}</div></div>`;
       }).join('')}
       <div id="d-stats" class="design-stats muted"></div>
       <div class="row"><button id="d-save" class="primary">Save design</button><button id="d-reset" class="small">Start over</button></div></div>`;
@@ -1243,8 +1243,26 @@ class GameUI {
     return KIND_ORDER.filter((k) => kinds[k]).map((k) => [k, kinds[k].sort((a, b) => partScore(b) - partScore(a))]);
   }
 
-  partSelect(groups, selected, setAll) {
-    const opt = (c) => `<option value="${c.id}" ${selected === c.id ? 'selected' : ''}>${c.race ? '★ ' : ''}${esc(c.name)} ${compSummary(c)}</option>`;
+  // partSelect builds a slot dropdown. slots are the slot indexes it fills,
+  // used to show each part's effect on battle speed.
+  partSelect(groups, selected, setAll, slots) {
+    const d = this.designDraft;
+    const hull = hullById(d.hull);
+    // Parts other than engines slow the ship by their mass spread over the
+    // engines; engines are shown with the battle speed the ship would have.
+    const engines = Math.max(1, d.slots.filter((id) => id && compById(id).kind === 'engine').length ||
+      hull.slots.filter((c) => c === 'engine').length);
+    const effect = (c) => {
+      if (c.kind === 'engine') {
+        const trial = [...d.slots];
+        slots.forEach((i) => (trial[i] = c.id));
+        const sp = shipSpeed(hull, trial);
+        return sp ? `battle speed ${sp.final}` : '';
+      }
+      const pen = c.mass / engines / 250;
+      return pen >= 0.005 ? `−${pen.toFixed(2)} battle speed` : 'no speed cost';
+    };
+    const opt = (c) => `<option value="${c.id}" ${selected === c.id ? 'selected' : ''}>${c.race ? '★ ' : ''}${esc(c.name)} ${partStats(c)} · ${c.mass} kT · ${effect(c)}</option>`;
     const body = groups.length === 1 ? groups[0][1].map(opt).join('')
       : groups.map(([k, list]) => `<optgroup label="${KIND_NAMES[k] || k}">${list.map(opt).join('')}</optgroup>`).join('');
     return (setAll && selected === null ? '<option value="__mixed" selected>— mixed —</option>' : '') +
@@ -1308,9 +1326,13 @@ class GameUI {
       const s = r.stats;
       const el = $('#d-stats');
       if (!el) return;
-      el.innerHTML = `Warp ${s.idealWarp || '-'} efficient / ${s.maxWarp || '-'} max · Mass ${s.mass} kT<br>
+      const hull = hullById(d.hull);
+      const partsMass = s.mass - hull.mass;
+      const sp = shipSpeed(hull, d.slots);
+      const speedWhy = sp ? ` <span title="Battle speed = 0.5 + efficient warp ÷ 4 + thruster bonus − mass ÷ engines ÷ 250, rounded to 0.25 (0.75 to 5)">(${(0.5 + sp.warp / 4).toFixed(2)} from warp ${sp.warp}${sp.bonus ? ` + ${sp.bonus.toFixed(2)} thrusters` : ''} − ${sp.penalty.toFixed(2)} for ${s.mass} kT on ${sp.engines} engine${sp.engines === 1 ? '' : 's'})</span>` : '';
+      el.innerHTML = `Warp ${s.idealWarp || '-'} efficient / ${s.maxWarp || '-'} max · Mass ${s.mass} kT (hull ${hull.mass} + parts ${partsMass})<br>
         ${!s.engines ? 'No engines' : s.ramscoop ? '<span class="good">Ramscoop: burns no fuel, unlimited range</span>' : `Fuel ${s.fuel} mg · burns ${s.fuelPerLY} mg/ly at warp ${s.idealWarp} (${s.fuelEff}% engine burn) · range ${s.fuelRange} ly`}${s.tanker ? ` · <span class="good">Tanker: can refuel other fleets (${s.fuel} mg)</span>` : ''}<br>
-        Damage ${s.damage}${s.range ? ` (range ${s.minRange === s.range ? s.range : s.minRange + '–' + s.range})` : ''} · Battle speed ${s.speed} · Armor ${s.armor} · Shields ${s.shield}${s.regen ? ` (+${s.regen}/round)` : ''}${s.targeting ? ` · Targeting +${s.targeting}%` : ''} · Cargo ${s.cargo} kT${s.mining ? ` · <span class="good">Mining ${s.mining} kT/mineral/turn</span>` : ''}${s.station ? ` · <span class="good">Deploys as a station mining ${s.mining * 2} kT/mineral/turn with ${300 + s.cargo * 2} kT storage</span>` : ''} · Scanner ${s.scan} ly${s.canColonize ? ' · Colonizer' : ''}<br>
+        Damage ${s.damage}${s.range ? ` (range ${s.minRange === s.range ? s.range : s.minRange + '–' + s.range})` : ''} · Battle speed <b>${s.speed}</b>${speedWhy} · Armor ${s.armor} · Shields ${s.shield}${s.regen ? ` (+${s.regen}/round)` : ''}${s.targeting ? ` · Targeting +${s.targeting}%` : ''} · Cargo ${s.cargo} kT${s.mining ? ` · <span class="good">Mining ${s.mining} kT/mineral/turn</span>` : ''}${s.station ? ` · <span class="good">Deploys as a station mining ${s.mining * 2} kT/mineral/turn with ${300 + s.cargo * 2} kT storage</span>` : ''} · Scanner ${s.scan} ly${s.canColonize ? ' · Colonizer' : ''}<br>
         Cost: ${costStr(s.cost)}${r.error ? `<div class="error">${esc(r.error)}</div>` : ''}`;
     } catch { /* ignore */ }
   }
@@ -1416,4 +1438,28 @@ function nextMark(name) {
   const mk = name.match(/^(.*) Mk (\d+)$/);
   if (mk) return `${mk[1]} Mk ${+mk[2] + 1}`;
   return name + ' II';
+}
+
+// shipSpeed mirrors the server's battle speed rule for a hull and its parts.
+function shipSpeed(hull, slots) {
+  let mass = hull.mass, n = 0, warp = 0, bonus = 0;
+  for (const id of slots) {
+    const c = id && compById(id);
+    if (!c) continue;
+    mass += c.mass;
+    if (c.kind === 'engine') {
+      n++;
+      warp = warp === 0 ? c.idealWarp : Math.min(warp, c.idealWarp);
+      bonus += c.battleSpeed || 0;
+    }
+  }
+  if (!n) return null;
+  const penalty = mass / n / 250;
+  const raw = 0.5 + warp / 4 + bonus / n - penalty;
+  return { final: Math.round(Math.max(0.75, Math.min(5, raw)) * 4) / 4, raw, warp, bonus: bonus / n, penalty, engines: n, mass };
+}
+
+// partStats is compSummary without the mass, which the designer shows itself.
+function partStats(c) {
+  return compSummary(c).replace(/, \d+ kT\)$/, ')');
 }
