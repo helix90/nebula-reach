@@ -97,16 +97,18 @@ type Hull struct {
 
 // Component kinds.
 const (
-	KindEngine   = "engine"
-	KindWeapon   = "weapon"
-	KindShield   = "shield"
-	KindArmor    = "armor"
-	KindScanner  = "scanner"
-	KindFuel     = "fuel"
-	KindMining   = "mining"
-	KindStation  = "station"
-	KindCargo    = "cargo"
-	KindColony   = "colony"
+	KindEngine  = "engine"
+	KindWeapon  = "weapon"
+	KindShield  = "shield"
+	KindArmor   = "armor"
+	KindScanner = "scanner"
+	KindFuel    = "fuel"
+	KindMining  = "mining"
+	KindStation = "station"
+	KindCargo   = "cargo"
+	KindColony  = "colony"
+	// Genetics are empire-wide Biotech upgrades, not fitted to ships.
+	KindGenetics = "genetics"
 	KindComputer = "computer"
 )
 
@@ -144,6 +146,15 @@ type Component struct {
 	Station bool `json:"station,omitempty"`
 	// Refuel parts let any ship transfer fuel to other fleets.
 	Refuel bool `json:"refuel,omitempty"`
+	// Colony modules: Prefab is factories and mines a new colony starts with;
+	// Terraform moves the world that many points toward the race's ideal on
+	// each axis when the colony is founded.
+	Prefab    int `json:"prefab,omitempty"`
+	Terraform int `json:"terraform,omitempty"`
+	// Genetics: GrowthPct adds to population growth (percent of the race's
+	// rate); TolBonus widens the habitable range on every axis.
+	GrowthPct int `json:"growthPct,omitempty"`
+	TolBonus  int `json:"tolBonus,omitempty"`
 	// Ramscoop engines gather interstellar hydrogen and burn no fuel.
 	Ramscoop  bool    `json:"ramscoop,omitempty"`
 	Damage    int     `json:"damage,omitempty"`
@@ -260,6 +271,22 @@ var Components = []Component{
 	{ID: "superpod", Name: "Compression Hold", Kind: KindCargo, Parents: []string{"cargopod"}, Mass: 7, Cost: 12, Minerals: Minerals{8, 0, 6}, Req: Requirement{FieldConstruction, 6}, Cargo: 120},
 	{ID: "colony", Name: "Colony Module", Kind: KindColony, Mass: 15, Cost: 10, Minerals: Minerals{8, 4, 8}, Req: Requirement{FieldBiotech, 0}, Cargo: 25},
 
+	// ---- Biotech: colony modules ----
+	// Bigger berths carry more settlers; habitats land with ready-built
+	// installations and seed the world toward the race's ideal.
+	{ID: "cryoberth", Name: "Cryo Berth", Kind: KindColony, Parents: []string{"colony"}, Mass: 18, Cost: 16, Minerals: Minerals{10, 4, 10}, Req: Requirement{FieldBiotech, 3}, Cargo: 60},
+	{ID: "arkhabitat", Name: "Ark Habitat", Kind: KindColony, Parents: []string{"cryoberth"}, Mass: 25, Cost: 30, Minerals: Minerals{16, 6, 16}, Req: Requirement{FieldBiotech, 8}, Cargo: 140},
+	{ID: "worldseed", Name: "Worldseed Vault", Kind: KindColony, Parents: []string{"arkhabitat", "gaiaseeder"}, Mass: 35, Cost: 55, Minerals: Minerals{24, 10, 24}, Req: Requirement{FieldBiotech, 14}, Cargo: 300, Prefab: 10},
+	{ID: "pioneer", Name: "Pioneer Habitat", Kind: KindColony, Parents: []string{"colony"}, Mass: 22, Cost: 22, Minerals: Minerals{14, 4, 10}, Req: Requirement{FieldBiotech, 4}, Cargo: 40, Prefab: 6},
+	{ID: "gaiaseeder", Name: "Gaia Seeder", Kind: KindColony, Parents: []string{"pioneer"}, Mass: 28, Cost: 40, Minerals: Minerals{18, 8, 16}, Req: Requirement{FieldBiotech, 9}, Cargo: 80, Prefab: 12, Terraform: 8},
+
+	// ---- Biotech: genetics (empire-wide, researched once) ----
+	{ID: "genetailor", Name: "Gene Tailoring", Kind: KindGenetics, Cost: 0, Req: Requirement{FieldBiotech, 2}, GrowthPct: 15},
+	{ID: "gestation", Name: "Rapid Gestation", Kind: KindGenetics, Parents: []string{"genetailor"}, Req: Requirement{FieldBiotech, 6}, GrowthPct: 20},
+	{ID: "nurseries", Name: "Hive Nurseries", Kind: KindGenetics, Parents: []string{"gestation"}, Req: Requirement{FieldBiotech, 11}, GrowthPct: 30},
+	{ID: "adaptive", Name: "Adaptive Physiology", Kind: KindGenetics, Parents: []string{"genetailor"}, Req: Requirement{FieldBiotech, 7}, TolBonus: 6},
+	{ID: "panspecies", Name: "Panspecies Genome", Kind: KindGenetics, Parents: []string{"adaptive", "nurseries"}, Req: Requirement{FieldBiotech, 15}, TolBonus: 10, GrowthPct: 10},
+
 	// ---- Race-unique components ----
 	{ID: "harmonic", Name: "Harmonic Ward", Kind: KindShield, Race: "solari", Mass: 1, Cost: 6, Minerals: Minerals{1, 0, 3}, Req: Requirement{FieldEnergy, 0}, Shield: 30, Regen: 10},
 	{ID: "tidecaller", Name: "Tidecaller Hold", Kind: KindCargo, Race: "thalassi", Mass: 5, Cost: 8, Minerals: Minerals{6, 0, 3}, Req: Requirement{FieldConstruction, 0}, Cargo: 90},
@@ -301,7 +328,7 @@ func SlotAccepts(slot, kind string) bool {
 	case SlotColony:
 		return kind == KindColony || kind == KindCargo
 	case SlotGeneral:
-		return kind != KindEngine
+		return kind != KindEngine && kind != KindGenetics
 	}
 	return false
 }

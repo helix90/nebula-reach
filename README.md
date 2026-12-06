@@ -49,7 +49,19 @@ JavaScript client, and it runs on Fly.io.
   Ion ─┬─ Fusion ── Antimatter ─┬─ Tachyon ── Fold                   (warp speed / battle agility)
        ├─ Vector Thrusters ─────┴─ Gimbal Drive
        └─ Ion Ramscoop ── Fusion ── Antimatter ── Tachyon ── Fold Ramscoop   (no fuel, one warp slower)
+  Colony Module ─┬─ Cryo Berth ── Ark Habitat ──┬─ Worldseed Vault   (more settlers per ship)
+                 └─ Pioneer Habitat ── Gaia Seeder ┘                  (lands factories/mines, terraforms)
+  Gene Tailoring ─┬─ Rapid Gestation ── Hive Nurseries ─┬─ Panspecies Genome   (population growth)
+                  └─ Adaptive Physiology ───────────────┘                      (habitable range)
   ```
+- **Biotech.** Each level widens your habitable range by 2 on every axis. Its parts are
+  bigger **colony modules** (Cryo Berth 60 kT of colonists, Ark Habitat 140, Worldseed
+  Vault 300), **habitats** that land a new colony with ready-built factories and mines
+  (Pioneer Habitat 6 each, Gaia Seeder 12 plus terraforming 8 points toward your ideal
+  on each axis, Worldseed Vault 10), and **genetics**: empire-wide upgrades researched
+  once and never fitted to ships: Gene Tailoring +15% growth, Rapid Gestation +20%,
+  Hive Nurseries +30%, Adaptive Physiology ±6 habitable range, Panspecies Genome +10%
+  growth and ±10 range. Growth bonuses add up and multiply the race's own rate.
 - **Ship design.** Fill hull slots with engines, weapons, shields, armor, scanners,
   targeting computers, fuel cells, cargo pods and colony modules. The designer shows
   range, battle speed, shield regeneration and targeting. Slots are grouped by type,

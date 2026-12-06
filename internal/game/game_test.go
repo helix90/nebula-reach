@@ -1260,3 +1260,89 @@ func TestHostPicksAIStyles(t *testing.T) {
 		t.Fatal("ValidAIStyle")
 	}
 }
+
+func TestBiotechParts(t *testing.T) {
+	g := newTestGame(t, 1, 0, "small")
+	p := g.Players[0]
+	base := p.GrowthRate()
+	tol := p.EffectiveTolerance()
+
+	// Genetics: researched once, apply empire-wide.
+	p.Tech[FieldBiotech] = 2
+	if got := p.GrowthRate(); math.Abs(got-base*1.15) > 1e-9 {
+		t.Fatalf("Gene Tailoring growth = %v, want %v", got, base*1.15)
+	}
+	p.Tech[FieldBiotech] = 7
+	p.Unlocked["gestation"], p.Unlocked["adaptive"] = true, true
+	if got := p.GrowthRate(); math.Abs(got-base*1.35) > 1e-9 {
+		t.Fatalf("growth with two genetics = %v, want %v", got, base*1.35)
+	}
+	if got := p.EffectiveTolerance(); got[0] != tol[0]+2*7+6 {
+		t.Fatalf("tolerance = %v, want %v", got[0], tol[0]+2*7+6)
+	}
+	// Genetics can't be fitted to a ship.
+	if err := g.ValidateDesign(p, &Design{Name: "x", Hull: "corvette", Slots: []string{"ion", "", "", "genetailor"}}); err == nil {
+		t.Fatal("genetics accepted in a ship slot")
+	}
+	// Growth uses the boosted rate.
+	var home *Planet
+	for _, pl := range g.Planets {
+		if pl.Owner == p.ID {
+			home = pl
+		}
+	}
+	home.Pop = 100000
+	g.growth()
+	max := g.MaxPop(home, p)
+	want := 100000 + int(100000*p.GrowthRate()*(1-100000.0/float64(max)))/100*100
+	if home.Pop < want-100 || home.Pop > want+100 {
+		t.Fatalf("pop after growth = %d, want about %d", home.Pop, want)
+	}
+
+	// Bigger colony modules carry more settlers.
+	p.Tech[FieldBiotech] = 9
+	p.Unlocked["cryoberth"], p.Unlocked["pioneer"], p.Unlocked["gaiaseeder"] = true, true, true
+	cryo := p.addDesign("Cryo Settler", "settler", "ion", "cryoberth")
+	if cap := cryo.Stats().Cargo; cap != 60 {
+		t.Fatalf("cryo berth capacity = %d", cap)
+	}
+
+	// Habitats land installations and terraform the world.
+	var target *Planet
+	for _, pl := range g.Planets {
+		if pl.Owner < 0 && !pl.Asteroid {
+			target = pl
+			break
+		}
+	}
+	env := target.Env
+	seeder := p.addDesign("Seeder", "settler", "ion", "gaiaseeder")
+	f := g.newFleet(p.ID, "Seed", target.X, target.Y)
+	f.Stacks = []Stack{{seeder.ID, 1}}
+	f.Cargo.Colonists = 50
+	g.colonize(f, target)
+	if target.Owner != p.ID || target.Factories != 12 || target.Mines != 12 {
+		t.Fatalf("colony owner %d factories %d mines %d", target.Owner, target.Factories, target.Mines)
+	}
+	for i := range env {
+		d0 := abs(p.Race.Ideal[i] - env[i])
+		d1 := abs(p.Race.Ideal[i] - target.Env[i])
+		if d1 != max0(d0-8) {
+			t.Fatalf("axis %d: distance to ideal %d -> %d, want %d", i, d0, d1, max0(d0-8))
+		}
+	}
+}
+
+func abs(x int) int {
+	if x < 0 {
+		return -x
+	}
+	return x
+}
+
+func max0(x int) int {
+	if x < 0 {
+		return 0
+	}
+	return x
+}

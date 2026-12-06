@@ -60,7 +60,7 @@ func init() {
 }
 
 var aiKindPriority = map[string]float64{KindWeapon: 3, KindArmor: 2.5, KindShield: 2, KindEngine: 1.8,
-	KindComputer: 1.2, KindScanner: 0.8, KindCargo: 0.3, KindColony: 0.3, KindFuel: 0.1}
+	KindComputer: 1.2, KindScanner: 0.8, KindCargo: 0.3, KindColony: 1.2, KindFuel: 0.1, KindGenetics: 2.2}
 
 // aiProject picks a branch technology to develop when nothing is underway.
 func (g *Game) aiProject(p *Player) {

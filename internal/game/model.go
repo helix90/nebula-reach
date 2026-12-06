@@ -443,9 +443,28 @@ func (p *Player) EffectiveTolerance() [NumEnv]int {
 		if base <= 0 {
 			base = p.Race.Tolerance
 		}
-		t[i] = base + 2*p.Tech[FieldBiotech]
+		t[i] = base + 2*p.Tech[FieldBiotech] + p.geneticsBonus().TolBonus
 	}
 	return t
+}
+
+// geneticsBonus totals the genetics upgrades a player has researched.
+func (p *Player) geneticsBonus() Component {
+	var b Component
+	for i := range Components {
+		c := &Components[i]
+		if c.Kind == KindGenetics && p.CanUse(c) {
+			b.GrowthPct += c.GrowthPct
+			b.TolBonus += c.TolBonus
+		}
+	}
+	return b
+}
+
+// GrowthRate is the player's population growth rate per turn, after
+// genetics upgrades.
+func (p *Player) GrowthRate() float64 {
+	return p.Race.Growth * (1 + float64(p.geneticsBonus().GrowthPct)/100)
 }
 
 // Habitability returns a value from -100 to 100 for how well a player's race

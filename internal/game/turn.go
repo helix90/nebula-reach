@@ -289,6 +289,21 @@ func (g *Game) colonize(f *Fleet, pl *Planet) {
 		pl.Surface[i] += scrap[i] * 3 / 4
 	}
 	pl.Mines, pl.Factories, pl.Defenses = 0, 0, 0
+	// Habitat modules land ready-built installations and reshape the world.
+	prefab, terraform := 0, 0
+	for _, id := range d.Slots {
+		if c := ComponentByID(id); c != nil && c.Kind == KindColony {
+			prefab += c.Prefab
+			terraform = max(terraform, c.Terraform)
+		}
+	}
+	pl.Mines, pl.Factories = prefab, prefab
+	if terraform > 0 {
+		for i := range pl.Env {
+			diff := owner.Race.Ideal[i] - pl.Env[i]
+			pl.Env[i] += max(-terraform, min(terraform, diff))
+		}
+	}
 	pl.Queue = []QueueItem{{Kind: ItemAutoFactory, Count: 3}, {Kind: ItemAutoMines, Count: 3}}
 	f.Cargo = Cargo{}
 	h := owner.Habitability(pl.Env)
@@ -683,7 +698,7 @@ func (g *Game) growth() {
 			pl.Pop -= max(100, (pl.Pop-maxPop)/10)
 		} else {
 			crowd := 1 - float64(pl.Pop)/float64(maxPop)
-			grow := float64(pl.Pop) * owner.Race.Growth * crowd
+			grow := float64(pl.Pop) * owner.GrowthRate() * crowd
 			pl.Pop += int(grow)
 			if pl.Pop > maxPop {
 				pl.Pop = maxPop

@@ -927,7 +927,7 @@ class GameUI {
       ${u ? `<div style="margin-top:4px"><b class="unique">★ ${esc(u.name)}</b> <span class="muted">unique ${esc(u.kind)} ${compSummary(u)}</span></div>` : ''}
       <table class="kv" style="margin-top:8px"><tr><td>Population</td><td>${fmt(t.pop)}</td></tr><tr><td>Resources</td><td>${fmt(t.resources)}/turn (${fmt(t.research)} to research)</td></tr>
       <tr><td>Minerals on planets</td><td>${t.minerals.map((m, i) => `${fmt(m)} ${catalog.minerals[i]}`).join(', ')}</td></tr>
-      <tr><td>Growth rate</td><td>${Math.round(me.race.growth * 100)}% / turn</td></tr>
+      <tr><td>Growth rate</td><td>${(me.growth * 100).toFixed(1).replace(/\.0$/, '')}% / turn${me.growth > me.race.growth + 1e-9 ? ` <span class="muted">(race ${Math.round(me.race.growth * 100)}% + genetics)</span>` : ''}</td></tr>
       ${catalog.envNames.map((n, i) => `<tr><td>Ideal ${n.toLowerCase()}</td><td>${me.race.ideal[i]} ± ${me.tolerance[i]}</td></tr>`).join('')}</table>`;
     h += `<h4>Planets (${mine.length})</h4><table class="grid"><tr><th>Name</th><th>Pop</th><th>Res</th><th>Hab</th></tr>
       ${mine.sort((x, y) => y.pop - x.pop).map((p) => `<tr class="clickable" data-planet="${p.id}"><td>${esc(p.name)}</td><td>${fmt(p.pop)}</td><td>${p.resources}</td><td>${p.hab}%</td></tr>`).join('')}</table>`;
@@ -999,7 +999,7 @@ class GameUI {
   // Tech tree groups: [title, component kinds].
   static get TREE_GROUPS() {
     return [['Weapons', ['weapon']], ['Armor', ['armor']], ['Shields', ['shield']], ['Engines', ['engine']],
-      ['Electronics', ['scanner', 'computer']], ['Utility', ['cargo', 'fuel', 'colony', 'mining', 'station']]];
+      ['Electronics', ['scanner', 'computer']], ['Biotech', ['colony', 'genetics']], ['Utility', ['cargo', 'fuel', 'mining', 'station']]];
   }
 
   // readyList shows every technology that can be researched right now.
@@ -1370,7 +1370,7 @@ function slotAccepts(slot, kind) {
     case 'weapon': return kind === 'weapon';
     case 'cargo': return kind === 'cargo';
     case 'colony': return kind === 'colony' || kind === 'cargo';
-    case 'general': return kind !== 'engine';
+    case 'general': return kind !== 'engine' && kind !== 'genetics';
   }
   return false;
 }
@@ -1396,7 +1396,8 @@ function compSummary(c) {
     case 'cargo': return `(${c.cargo} kT)`;
     case 'mining': return `(mines ${c.mining} kT/turn)`;
     case 'station': return `(deploys a mining station, ${c.mining} kT/turn drill)`;
-    case 'colony': return `(colonize, ${c.cargo} kT)`;
+    case 'colony': return `(colonize, ${c.cargo} kT colonists${c.prefab ? `, lands ${c.prefab} factories + ${c.prefab} mines` : ''}${c.terraform ? `, terraforms ${c.terraform} toward ideal` : ''})`;
+    case 'genetics': return `(empire-wide: ${[c.growthPct ? `+${c.growthPct}% population growth` : '', c.tolBonus ? `±${c.tolBonus} habitable range` : ''].filter(Boolean).join(', ')})`;
   }
   return '';
 }

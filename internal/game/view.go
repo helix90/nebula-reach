@@ -85,6 +85,7 @@ type SelfView struct {
 	Race         Race           `json:"race"`
 	RaceID       string         `json:"raceId"`
 	Tolerance    [NumEnv]int    `json:"tolerance"`
+	Growth       float64        `json:"growth"` // effective growth rate per turn
 	Tech         [NumFields]int `json:"tech"`
 	Progress     [NumFields]int `json:"progress"`
 	NextCost     [NumFields]int `json:"nextCost"`
@@ -193,7 +194,7 @@ func (g *Game) ViewFor(p *Player) GameView {
 	if p == nil || g.Status == StatusLobby {
 		return v
 	}
-	me := &SelfView{ID: p.ID, Name: p.Name, Race: p.Race, RaceID: CanonicalRaceID(p.Race.Archetype), Tolerance: p.EffectiveTolerance(), Tech: p.Tech,
+	me := &SelfView{ID: p.ID, Name: p.Name, Race: p.Race, RaceID: CanonicalRaceID(p.Race.Archetype), Tolerance: p.EffectiveTolerance(), Growth: p.GrowthRate(), Tech: p.Tech,
 		Progress: p.Progress, Researching: p.Researching, ResearchPct: p.ResearchPct,
 		Messages: p.Messages, Submitted: p.Submitted, Eliminated: p.Eliminated}
 	for i := 0; i < NumFields; i++ {
