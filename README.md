@@ -30,7 +30,12 @@ JavaScript client, and it runs on Fly.io.
   defenses, terraforming and ships. "Auto" items keep building up to the useful limit.
 - **Branching tech tree.** Six fields (Energy, Weapons, Propulsion, Construction,
   Electronics, Biotech) raise levels that open new parts. Parts below a fork must be
-  developed as a research **project**, so you choose a path. For example:
+  developed as a research **project**, so you choose a path. The Research tab lists
+  everything you can research right now under **Ready to research**, with a cost,
+  a rough turn count and a ⌕ button that finds it in the tree. The tree has a
+  section per category showing how much is researched and how many parts are
+  ready; sections fold away, branches you have finished fold into one line, and a
+  search box finds any part. For example:
 
   ```
   Pulse Laser ─┬─ Heavy Laser ── Plasma Cannon ── Nova Projector     (short range, hard hitting)

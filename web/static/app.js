@@ -959,6 +959,7 @@ class GameUI {
         <div class="bar"><div style="width:${100 * me.projectDone / proj.unlockCost}%"></div></div>
         <button class="small" id="r-cancel">Stop project</button></div>`;
     }
+    h += this.readyList();
     h += `<h4>Fields</h4><table class="grid"><tr><th></th><th>Field</th><th>Level</th><th>Progress</th></tr>`;
     catalog.fields.forEach((name, i) => {
       const unlocks = [...catalog.components.filter((c) => c.req.field === i && c.req.level === me.tech[i] + 1 && (!c.race || c.race === me.raceId))
@@ -969,8 +970,9 @@ class GameUI {
         <td style="width:35%"><div class="bar"><div style="width:${100 * me.progress[i] / me.nextCost[i]}%"></div></div><span class="muted" style="font-size:11px">${fmt(me.progress[i])}/${fmt(me.nextCost[i])}</span></td></tr>`;
     });
     h += `</table><p class="muted" style="font-size:12px">Field levels open up new parts. Parts below a fork (┬) must then be developed as a research project, so choose your path.</p>`;
-    h += `<h4>Technology tree</h4>${this.techTree()}`;
+    h += `<h4 id="tech-tree">Technology tree</h4>${this.techTree()}`;
     el.innerHTML = h;
+    this.wireTree(el);
     const save = (project) => this.act('PUT', '/research', { field: +$('input[name=field]:checked', el).value, pct: +$('#r-pct', el).value, project: project === undefined ? me.project : project });
     $('#r-pct', el).oninput = (e) => ($('#r-pct-v', el).textContent = e.target.value + '%');
     $('#r-pct', el).onchange = () => save();
@@ -979,29 +981,149 @@ class GameUI {
     if ($('#r-cancel', el)) $('#r-cancel', el).onclick = () => save('');
   }
 
+  // UI state of the tech tree, kept across renders and sessions.
+  get treeUI() {
+    if (!this._treeUI) {
+      let saved = {};
+      try { saved = JSON.parse(localStorage.getItem('nr_tree') || '{}'); } catch { /* ignore */ }
+      this._treeUI = { open: saved.open || {}, hideDone: saved.hideDone !== false, q: '' };
+    }
+    return this._treeUI;
+  }
+
+  saveTreeUI() {
+    const t = this.treeUI;
+    localStorage.setItem('nr_tree', JSON.stringify({ open: t.open, hideDone: t.hideDone }));
+  }
+
+  // Tech tree groups: [title, component kinds].
+  static get TREE_GROUPS() {
+    return [['Weapons', ['weapon']], ['Armor', ['armor']], ['Shields', ['shield']], ['Engines', ['engine']],
+      ['Electronics', ['scanner', 'computer']], ['Utility', ['cargo', 'fuel', 'colony', 'mining', 'station']]];
+  }
+
+  // readyList shows every technology that can be researched right now.
+  readyList() {
+    const me = this.me;
+    const groupOf = (c) => (GameUI.TREE_GROUPS.find(([, kinds]) => kinds.includes(c.kind)) || ['Other'])[0];
+    const ready = me.researchable.map(compById).filter((c) => c && c.id !== me.project)
+      .sort((a, b) => a.unlockCost - b.unlockCost);
+    const perTurn = Math.max(1, me.totals.research);
+    const turns = (cost) => Math.max(1, Math.ceil(cost / perTurn));
+    if (!ready.length) {
+      return `<h4>Ready to research</h4><p class="muted" style="font-size:12px">${me.project ? 'Nothing else is open right now.' : 'Nothing is open right now: raise a field level to open new parts.'}</p>`;
+    }
+    return `<h4>Ready to research <span class="badge">${ready.length}</span></h4>
+      ${me.project ? '<p class="muted" style="font-size:12px">Starting one of these replaces the current project (its progress is kept).</p>' : ''}
+      <table class="grid ready-list">${ready.map((c) => `<tr>
+        <td><b>${c.race ? '★ ' : ''}${esc(c.name)}</b> <span class="muted" style="font-size:11px">${groupOf(c)}</span>
+          <div class="muted" style="font-size:11px">${compSummary(c)}${c.parents ? ` · from ${c.parents.filter((x) => me.available.includes(x)).map((x) => esc(compById(x).name)).join(', ')}` : ''}</div></td>
+        <td class="muted" style="font-size:11px;white-space:nowrap" title="At about ${fmt(perTurn)} research points per turn">~${turns(c.unlockCost)} turn${turns(c.unlockCost) === 1 ? '' : 's'}</td>
+        <td><button class="small primary" data-research="${c.id}">Research · ${fmt(c.unlockCost)}</button></td>
+        <td><button class="small" data-locate="${c.id}" title="Show in the tree">⌕</button></td></tr>`).join('')}</table>`;
+  }
+
   techTree() {
     const me = this.me;
+    const ui = this.treeUI;
     const avail = new Set(me.available), open = new Set(me.researchable);
     const mine = catalog.components.filter((c) => !c.race || c.race === me.raceId);
-    const groups = [['Weapons', ['weapon']], ['Armor', ['armor']], ['Shields', ['shield']], ['Engines', ['engine']],
-      ['Electronics', ['scanner', 'computer']], ['Utility', ['cargo', 'fuel', 'colony', 'mining', 'station']]];
-    const node = (c) => {
-      const kids = mine.filter((k) => k.parents && k.parents[0] === c.id);
-      let status;
-      if (avail.has(c.id)) status = '<span class="good">✓</span>';
-      else if (me.project === c.id) status = `<span class="warn">◎ ${Math.round(100 * me.projectDone / c.unlockCost)}%</span>`;
-      else if (open.has(c.id)) status = `<button class="small primary" data-research="${c.id}">Research · ${fmt(c.unlockCost)}</button>`;
-      else if (me.tech[c.req.field] < c.req.level) status = `<span class="muted">🔒 ${catalog.fields[c.req.field]} ${c.req.level}</span>`;
-      else status = `<span class="muted">🔒 needs ${c.parents.map((p) => esc(compById(p).name)).join(' or ')}</span>`;
-      const also = c.parents && c.parents.length > 1 ? `<span class="muted"> (also via ${c.parents.slice(1).map((p) => esc(compById(p).name)).join(', ')})</span>` : '';
-      const fork = kids.length > 1 ? ' ┬' : '';
-      return `<li class="${avail.has(c.id) ? 'known' : ''}"><div class="tnode"><span class="grow">${c.race ? '★ ' : ''}${esc(c.name)}${fork} <span class="muted">${compSummary(c)}</span>${also}</span>${status}</div>
-        ${kids.length ? `<ul>${kids.map((k) => node(k)).join('')}</ul>` : ''}</li>`;
+    const kidsOf = (c) => mine.filter((k) => k.parents && k.parents[0] === c.id);
+    // Counts of the subtree under (and including) c.
+    const memo = {};
+    const stats = (c) => {
+      if (memo[c.id]) return memo[c.id];
+      const st = { total: 1, known: avail.has(c.id) ? 1 : 0, ready: open.has(c.id) || me.project === c.id ? 1 : 0 };
+      for (const k of kidsOf(c)) {
+        const ks = stats(k);
+        st.total += ks.total; st.known += ks.known; st.ready += ks.ready;
+      }
+      return (memo[c.id] = st);
     };
-    return groups.map(([title, kinds]) => {
+    const statusOf = (c) => {
+      if (avail.has(c.id)) return '<span class="good">✓</span>';
+      if (me.project === c.id) return `<span class="warn">◎ ${Math.round(100 * me.projectDone / c.unlockCost)}%</span>`;
+      if (open.has(c.id)) return `<button class="small primary" data-research="${c.id}">Research · ${fmt(c.unlockCost)}</button>`;
+      if (me.tech[c.req.field] < c.req.level) return `<span class="muted">🔒 ${catalog.fields[c.req.field]} ${c.req.level}</span>`;
+      return `<span class="muted">🔒 needs ${c.parents.map((x) => esc(compById(x).name)).join(' or ')}</span>`;
+    };
+    const node = (c) => {
+      const kids = kidsOf(c);
+      const st = stats(c);
+      const also = c.parents && c.parents.length > 1 ? `<span class="muted"> (also via ${c.parents.slice(1).map((x) => esc(compById(x).name)).join(', ')})</span>` : '';
+      const fork = kids.length > 1 ? ' ┬' : '';
+      const cls = [avail.has(c.id) ? 'known' : '', open.has(c.id) ? 'ready' : '', me.project === c.id ? 'current' : ''].join(' ');
+      const line = `<div class="tnode"><span class="grow">${c.race ? '★ ' : ''}${esc(c.name)}${fork} <span class="muted">${compSummary(c)}</span>${also}</span>${statusOf(c)}</div>`;
+      if (!kids.length) return `<li class="${cls}" data-name="${esc(c.name.toLowerCase())}" data-id="${c.id}">${line}</li>`;
+      const sub = `<ul>${kids.map(node).join('')}</ul>`;
+      // A branch researched to the end folds into one line.
+      if (ui.hideDone && st.known === st.total) {
+        return `<li class="${cls} done" data-name="${esc(c.name.toLowerCase())}" data-id="${c.id}"><details class="fold"><summary><div class="tnode"><span class="grow">${esc(c.name)}
+          <span class="muted">and ${st.total - 1} more, all researched</span></span><span class="good">✓</span></div></summary>${sub}</details></li>`;
+      }
+      return `<li class="${cls}" data-name="${esc(c.name.toLowerCase())}" data-id="${c.id}">${line}${sub}</li>`;
+    };
+    const toolbar = `<div class="tree-tools row">
+        <input id="tree-q" type="search" placeholder="Find a part…" value="${esc(ui.q)}">
+        <label class="row" style="gap:4px;font-size:12px" title="Fold branches you have researched to the end into one line"><input type="checkbox" id="tree-hide" ${ui.hideDone ? 'checked' : ''}> Fold finished branches</label>
+        <button class="small" id="tree-expand">Expand all</button><button class="small" id="tree-collapse">Collapse all</button></div>`;
+    return toolbar + GameUI.TREE_GROUPS.map(([title, kinds]) => {
       const roots = mine.filter((c) => kinds.includes(c.kind) && !c.parents);
-      return `<div class="tree-group"><div class="tree-title">${title}</div><ul class="tree">${roots.map((r) => node(r)).join('')}</ul></div>`;
+      const tot = roots.reduce((a, r) => { const st = stats(r); return { total: a.total + st.total, known: a.known + st.known, ready: a.ready + st.ready }; }, { total: 0, known: 0, ready: 0 });
+      // Sections start open while they have something to research.
+      const isOpen = ui.open[title] !== undefined ? ui.open[title] : tot.ready > 0;
+      return `<details class="tree-group" data-group="${title}" ${isOpen ? 'open' : ''}>
+        <summary class="tree-title">${title} <span class="muted">${tot.known}/${tot.total} researched</span>
+          ${tot.ready ? `<span class="badge">${tot.ready} ready</span>` : tot.known === tot.total ? '<span class="good">✓ complete</span>' : ''}</summary>
+        <ul class="tree">${roots.map(node).join('')}</ul></details>`;
     }).join('');
+  }
+
+  // wireTree hooks up the tree's search, folding and section toggles.
+  wireTree(el) {
+    const ui = this.treeUI;
+    const q = $('#tree-q', el);
+    const applySearch = () => {
+      const term = ui.q.trim().toLowerCase();
+      $$('.tree-group', el).forEach((g) => {
+        let any = false;
+        // Walk the tree bottom-up: an item shows if it or a descendant matches.
+        const visit = (li) => {
+          let show = !term || li.dataset.name.includes(term);
+          for (const child of $$(':scope > ul > li, :scope > details > ul > li', li)) if (visit(child)) show = true;
+          li.style.display = show ? '' : 'none';
+          if (term && show) { const f = $(':scope > details.fold', li); if (f) f.open = true; }
+          li.classList.toggle('match', !!term && li.dataset.name.includes(term));
+          return show;
+        };
+        for (const li of $$(':scope > ul.tree > li', g)) if (visit(li)) any = true;
+        g.style.display = any ? '' : 'none';
+        if (term && any) g.open = true;
+      });
+    };
+    q.oninput = () => { ui.q = q.value; applySearch(); };
+    if (ui.q) applySearch();
+    if (this._treeFocus) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); }
+    q.onfocus = () => (this._treeFocus = true);
+    q.onblur = () => (this._treeFocus = false);
+    $('#tree-hide', el).onchange = (e) => { ui.hideDone = e.target.checked; this.saveTreeUI(); this.renderPanel(); };
+    const setAll = (open) => {
+      $$('.tree-group', el).forEach((g) => { g.open = open; ui.open[g.dataset.group] = open; });
+      if (open) $$('details.fold', el).forEach((f) => (f.open = true));
+      this.saveTreeUI();
+    };
+    $('#tree-expand', el).onclick = () => setAll(true);
+    $('#tree-collapse', el).onclick = () => setAll(false);
+    $$('.tree-group', el).forEach((g) => g.addEventListener('toggle', () => { ui.open[g.dataset.group] = g.open; this.saveTreeUI(); }));
+    // ⌕ in the ready list jumps to the part in the tree.
+    $$('[data-locate]', el).forEach((b) => (b.onclick = () => {
+      const li = $(`.tree li[data-id="${b.dataset.locate}"]`, el);
+      if (!li) return;
+      for (let p = li.parentElement; p && p !== el; p = p.parentElement) if (p.tagName === 'DETAILS') p.open = true;
+      li.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      li.classList.add('flash');
+      setTimeout(() => li.classList.remove('flash'), 1500);
+    }));
   }
 
   panelDesigns(el) {

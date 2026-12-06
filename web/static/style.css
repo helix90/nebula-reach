@@ -118,8 +118,22 @@ tr.clickable:hover { background: var(--panel2); }
 .unique { color: var(--accent2); }
 .project { background: var(--panel2); border: 1px solid var(--accent2); border-radius: 8px; padding: 8px; margin: 8px 0; }
 .project .bar { margin: 4px 0 6px; }
-.tree-group { margin-bottom: 10px; }
-.tree-title { font-weight: 600; color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: 1px; }
+.tree-group { margin-bottom: 6px; border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px; }
+.tree-group[open] { padding-bottom: 8px; }
+.tree-title { font-weight: 600; color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: 1px; cursor: pointer; padding: 4px 0; }
+.tree-title .muted, .tree-title .good { text-transform: none; letter-spacing: 0; font-weight: 400; margin-left: 6px; }
+.badge { display: inline-block; background: var(--accent2); color: #061018; border-radius: 10px; padding: 0 7px; font-size: 11px; font-weight: 700; text-transform: none; letter-spacing: 0; margin-left: 6px; }
+.tree-tools { margin-bottom: 8px; }
+.tree-tools input[type=search] { flex: 1; min-width: 120px; }
+details.fold > summary { list-style: none; cursor: pointer; }
+details.fold > summary::-webkit-details-marker { display: none; }
+details.fold > summary .grow::before { content: '▸ '; color: var(--muted); }
+details.fold[open] > summary .grow::before { content: '▾ '; }
+ul.tree li.ready > .tnode { background: rgba(233, 162, 59, 0.10); border-radius: 4px; padding-left: 4px; }
+ul.tree li.current > .tnode { background: rgba(102, 187, 106, 0.12); border-radius: 4px; padding-left: 4px; }
+ul.tree li.match > .tnode .grow, ul.tree li.match > details > summary .grow { color: var(--text, #fff); text-decoration: underline dotted; }
+ul.tree li.flash > .tnode { outline: 2px solid var(--accent2); border-radius: 4px; }
+.ready-list td { vertical-align: middle; }
 ul.tree, ul.tree ul { list-style: none; margin: 0; padding-left: 14px; }
 ul.tree { padding-left: 0; }
 ul.tree ul { border-left: 1px solid var(--line); margin-left: 6px; }
@@ -154,3 +168,4 @@ ul.tree li:not(.known) > .tnode > .grow { color: var(--muted); }
 .form label.inline { flex-direction: row; align-items: center; gap: 6px; font-size: 13px; }
 .ai-slots { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 6px; }
 .form .ai-slot { font-size: 12px; gap: 2px; }
+ul.tree li.ready > .tnode > .grow, ul.tree li.current > .tnode > .grow { color: var(--text); }
