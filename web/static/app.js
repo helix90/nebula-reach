@@ -1344,9 +1344,51 @@ class GameUI {
     el.innerHTML = `<h3>Turn ${this.view.turn} report</h3>` + (m.length ? m.map((x) => {
       // Battle reports appear in the same order as the recorded battles.
       const replay = x.startsWith('Battle at ') && battles[k] ? `<button class="small primary" data-replay="${k++}">▶ Replay</button> ` : '';
-      return `<div class="msg">${replay}${esc(x)}</div>`;
+      return `<div class="msg">${replay}${this.linkify(x)}</div>`;
     }).join('') : '<p class="muted">Nothing to report.</p>');
     $$('[data-replay]', el).forEach((b) => (b.onclick = () => this.replay(+b.dataset.replay)));
+    this.bindPlanetLinks(el);
+    $$('[data-goto-fleet]', el).forEach((a) => (a.onclick = (e) => {
+      e.preventDefault();
+      const f = this.fleet(+a.dataset.gotoFleet);
+      if (!f) return toast('That fleet is no longer in sight', true);
+      this.sel = { type: 'fleet', id: f.id }; this.tab = 'select'; this.centerOn(f.x, f.y); this.renderPanel(); this.draw();
+    }));
+    $$('[data-goto-xy]', el).forEach((a) => (a.onclick = (e) => {
+      e.preventDefault();
+      const [x, y] = a.dataset.gotoXy.split(',').map(Number);
+      this.centerOn(x, y); this.draw();
+    }));
+  }
+
+  // linkify escapes a message and links the planets, fleets, stations and
+  // deep-space coordinates it names. Longer names win, so "Vega II" beats "Vega".
+  linkify(text) {
+    const v = this.view;
+    if (this._linkView !== v) {
+      const targets = new Map();
+      // Fleets are linked only when their name is unique: enemy fleets are
+      // seen under generic names like "Vorr Collective fleet".
+      const seen = {};
+      for (const f of v.fleets || []) seen[f.name] = (seen[f.name] || 0) + 1;
+      for (const f of v.fleets || []) if (f.name && seen[f.name] === 1) targets.set(f.name, `data-goto-fleet="${f.id}"`);
+      for (const st of v.stations || []) if (st.name && !targets.has(st.name)) targets.set(st.name, `data-planet="${st.planetId}"`);
+      for (const p of v.planets) if (p.name) targets.set(p.name, `data-planet="${p.id}"`);
+      const reEsc = (n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const names = [...targets.keys()].sort((a, b) => b.length - a.length).map(reEsc);
+      const named = names.length ? `|(?<![\\w#'])(${names.join('|')})(?![\\w#'])` : '';
+      this._linkTargets = targets;
+      this._linkRe = new RegExp(`\\((-?\\d+), (-?\\d+)\\)${named}`, 'g');
+      this._linkView = v;
+    }
+    let out = '', last = 0;
+    for (const m of text.matchAll(this._linkRe)) {
+      out += esc(text.slice(last, m.index));
+      if (m[1] !== undefined) out += `<a href="#" class="msg-link" data-goto-xy="${m[1]},${m[2]}" title="Show on the map">${esc(m[0])}</a>`;
+      else out += `<a href="#" class="msg-link" ${this._linkTargets.get(m[3])}>${esc(m[3])}</a>`;
+      last = m.index + m[0].length;
+    }
+    return out + esc(text.slice(last));
   }
 
   replay(i) {

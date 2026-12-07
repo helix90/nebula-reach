@@ -206,6 +206,9 @@ JavaScript client, and it runs on Fly.io.
   - Attack fleets bring a tanker when their target is out of round-trip range.
   - Fleets that run low on fuel wait for a tanker, which then returns home to refill.
   - Warships out of range of the capital use the nearest colony as a base.
+- **Turn reports.** The Messages tab links every planet, station, fleet (when its name
+  is unique) and deep-space location a message mentions: click one to select it and
+  centre the map on it. Battle reports also have a Replay button.
 - **Victory:** be the last empire standing.
 
 ## Running locally
