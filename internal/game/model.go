@@ -3,6 +3,7 @@ package game
 import (
 	"fmt"
 	"math"
+	"strings"
 	"time"
 )
 
@@ -93,7 +94,10 @@ type Player struct {
 	NextDesign      int                  `json:"nextDesign"`
 	Messages        []string             `json:"messages"`
 	Intel           map[int]*PlanetIntel `json:"intel"`
-	Score           int                  `json:"score"`
+	// Sighted holds the armed enemy fleets near our worlds at the end of the
+	// last turn, so each approach is reported once.
+	Sighted []int `json:"sighted,omitempty"`
+	Score   int   `json:"score"`
 }
 
 type QueueItem struct {
@@ -706,6 +710,32 @@ func (g *Game) removeDeadFleets() {
 		}
 	}
 	g.Fleets = out
+}
+
+// FleetLabel is how a fleet is named to a player: its own name for the
+// owner, and a unique designation such as "Vorr Collective fleet #12" for
+// everyone else.
+func (g *Game) FleetLabel(f *Fleet, viewer int) string {
+	if f.Owner == viewer {
+		return f.Name
+	}
+	if o := g.Player(f.Owner); o != nil {
+		return fmt.Sprintf("%s fleet #%d", o.Name, f.ID)
+	}
+	return fmt.Sprintf("fleet #%d", f.ID)
+}
+
+// fleetLabels lists fleets by the names a viewer knows them by.
+func (g *Game) fleetLabels(fleets []*Fleet, viewer int) string {
+	var names []string
+	for i, f := range fleets {
+		if i == 3 && len(fleets) > 4 {
+			names = append(names, fmt.Sprintf("%d more fleets", len(fleets)-3))
+			break
+		}
+		names = append(names, g.FleetLabel(f, viewer))
+	}
+	return strings.Join(names, ", ")
 }
 
 func (p *Player) Message(format string) {

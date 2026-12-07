@@ -543,6 +543,17 @@ func (g *Game) reportBattle(x, y float64, pl *Planet, units []*combatant, rounds
 			msg += " We suffered no losses."
 		}
 		msg += fmt.Sprintf(" Enemy units destroyed: %d.", killed[o])
+		var enemies []*Fleet
+		seen := map[*Fleet]bool{}
+		for _, u := range units {
+			if u.fleet != nil && u.owner != o && !seen[u.fleet] {
+				seen[u.fleet] = true
+				enemies = append(enemies, u.fleet)
+			}
+		}
+		if len(enemies) > 0 {
+			msg += " Enemy fleets: " + g.fleetLabels(enemies, o) + "."
+		}
 		if f := fled[o]; len(f) > 0 {
 			msg += " Escaped: " + strings.Join(f, ", ") + "."
 		}

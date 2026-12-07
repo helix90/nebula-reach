@@ -206,9 +206,13 @@ JavaScript client, and it runs on Fly.io.
   - Attack fleets bring a tanker when their target is out of round-trip range.
   - Fleets that run low on fuel wait for a tanker, which then returns home to refill.
   - Warships out of range of the capital use the nearest colony as a base.
-- **Turn reports.** The Messages tab links every planet, station, fleet (when its name
-  is unique) and deep-space location a message mentions: click one to select it and
-  centre the map on it. Battle reports also have a Replay button.
+- **Turn reports.** The Messages tab links every planet, station, fleet and deep-space
+  location a message mentions: click one to select it and centre the map on it.
+  Enemy fleets are known by a unique designation such as "Vorr Collective fleet #12",
+  used on the map and in battle, bombardment, invasion and station-attack reports.
+  When an armed enemy fleet comes within 80 ly of one of your worlds you get an
+  **Enemy sighted** warning (once per approach). Battle reports also have a Replay
+  button.
 - **Victory:** be the last empire standing.
 
 ## Running locally

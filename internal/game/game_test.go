@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"math"
 	"math/rand"
+	"strings"
 	"testing"
 )
 
@@ -1345,4 +1346,66 @@ func max0(x int) int {
 		return 0
 	}
 	return x
+}
+
+func TestEnemyFleetNamesAndSightings(t *testing.T) {
+	g := newTestGame(t, 2, 0, "tiny")
+	me, foe := g.Players[0], g.Players[1]
+	var home *Planet
+	for _, pl := range g.Planets {
+		if pl.Owner == me.ID {
+			home = pl
+		}
+	}
+	g.Fleets = nil
+	ship := foe.designByName("Picket")
+	a := g.newFleet(foe.ID, "Raiders", home.X+30, home.Y)
+	a.Stacks = []Stack{{ship.ID, 2}}
+	b := g.newFleet(foe.ID, "Raiders", home.X+31, home.Y)
+	b.Stacks = []Stack{{ship.ID, 1}}
+
+	// Each enemy fleet gets its own designation; the owner sees its real name.
+	names := map[string]bool{}
+	for _, fv := range g.ViewFor(me).Fleets {
+		if fv.Owner == foe.ID {
+			if names[fv.Name] || fv.Name == "Raiders" {
+				t.Fatalf("enemy fleet name %q is not a unique designation", fv.Name)
+			}
+			names[fv.Name] = true
+		}
+	}
+	if g.FleetLabel(a, foe.ID) != "Raiders" {
+		t.Fatal("owner should see the fleet's own name")
+	}
+
+	// Approaching armed fleets are reported once, by designation.
+	me.Messages, foe.Messages = nil, nil
+	g.reportSightings()
+	want := g.FleetLabel(a, me.ID)
+	found := 0
+	for _, m := range me.Messages {
+		if strings.Contains(m, "Enemy sighted: "+want+" (2 armed ships)") {
+			found++
+		}
+	}
+	if found != 1 {
+		t.Fatalf("sighting messages: %v", me.Messages)
+	}
+	me.Messages = nil
+	g.reportSightings()
+	if len(me.Messages) != 0 {
+		t.Fatalf("repeat sighting reported: %v", me.Messages)
+	}
+	if len(foe.Messages) != 0 {
+		t.Fatalf("no enemy near the foe's worlds, got %v", foe.Messages)
+	}
+
+	// Bombardment names the fleets doing it.
+	a.X, a.Y = home.X, home.Y
+	home.Defenses = 0
+	me.Messages = nil
+	g.bombPlanets()
+	if len(me.Messages) == 0 || !strings.Contains(me.Messages[0], "bombarded by "+want) {
+		t.Fatalf("bombard message: %v", me.Messages)
+	}
 }

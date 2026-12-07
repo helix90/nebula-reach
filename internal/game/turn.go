@@ -52,6 +52,7 @@ func (g *Game) GenerateTurn() {
 	g.removeDeadFleets()
 	g.Turn++
 	g.updateIntel()
+	g.reportSightings()
 	g.checkElimination()
 	g.updateScores()
 	for _, p := range g.Players {
@@ -332,7 +333,7 @@ func (g *Game) invade(f *Fleet, pl *Planet) {
 		pl.Queue = nil
 		pl.Homeworld = false
 		attacker.Message(fmt.Sprintf("Our troops have captured %s from the %s! %d of our colonists survive.", pl.Name, defender.Name, survivors))
-		defender.Message(fmt.Sprintf("%s has fallen to an invasion by the %s!", pl.Name, attacker.Name))
+		defender.Message(fmt.Sprintf("%s has fallen to an invasion by %s!", pl.Name, g.FleetLabel(f, defender.ID)))
 	} else {
 		killed := int(troops / (1 + 0.04*float64(pl.Defenses)))
 		pl.Pop -= killed
@@ -340,7 +341,7 @@ func (g *Game) invade(f *Fleet, pl *Planet) {
 			pl.Pop = 100
 		}
 		attacker.Message(fmt.Sprintf("Our invasion of %s failed; all troops were lost.", pl.Name))
-		defender.Message(fmt.Sprintf("We repelled an invasion of %s by the %s, losing %d colonists.", pl.Name, attacker.Name, killed))
+		defender.Message(fmt.Sprintf("We repelled an invasion of %s by %s, losing %d colonists.", pl.Name, g.FleetLabel(f, defender.ID), killed))
 	}
 }
 
@@ -352,9 +353,13 @@ func (g *Game) bombPlanets() {
 			continue
 		}
 		damage := map[int]int{}
+		bombers := map[int][]*Fleet{}
 		for _, f := range g.Fleets {
 			if f.Owner != pl.Owner && dist(f.X, f.Y, pl.X, pl.Y) < 0.01 {
-				damage[f.Owner] += g.FleetStats(f).Damage
+				if d := g.FleetStats(f).Damage; d > 0 {
+					damage[f.Owner] += d
+					bombers[f.Owner] = append(bombers[f.Owner], f)
+				}
 			}
 		}
 		for att, dmg := range damage {
@@ -372,7 +377,7 @@ func (g *Game) bombPlanets() {
 			victim := g.Players[pl.Owner]
 			a := g.Players[att]
 			a.Message(fmt.Sprintf("Our ships bombarded %s, killing %d colonists.", pl.Name, killed))
-			victim.Message(fmt.Sprintf("%s was bombarded by the %s; %d colonists died.", pl.Name, a.Name, killed))
+			victim.Message(fmt.Sprintf("%s was bombarded by %s; %d colonists died.", pl.Name, g.fleetLabels(bombers[att], victim.ID), killed))
 			if pl.Pop <= 0 {
 				a.Message(fmt.Sprintf("%s has been depopulated.", pl.Name))
 				victim.Message(fmt.Sprintf("We have lost %s.", pl.Name))
@@ -1069,6 +1074,7 @@ func (g *Game) attackStations() {
 			continue
 		}
 		damage := map[int]int{}
+		raiders := map[int][]*Fleet{}
 		defended := false
 		for _, f := range g.Fleets {
 			if dist(f.X, f.Y, pl.X, pl.Y) > 0.01 {
@@ -1077,8 +1083,9 @@ func (g *Game) attackStations() {
 			d := g.FleetStats(f).Damage
 			if f.Owner == s.Owner && d > 0 {
 				defended = true
-			} else if f.Owner != s.Owner {
+			} else if f.Owner != s.Owner && d > 0 {
 				damage[f.Owner] += d
+				raiders[f.Owner] = append(raiders[f.Owner], f)
 			}
 		}
 		owner := g.Players[s.Owner]
@@ -1093,10 +1100,10 @@ func (g *Game) attackStations() {
 				if s.Armor <= 0 {
 					destroyed = true
 					a.Message(fmt.Sprintf("Our ships destroyed the %s %s.", owner.Name, s.Name))
-					owner.Message(fmt.Sprintf("%s was destroyed by the %s.", s.Name, a.Name))
+					owner.Message(fmt.Sprintf("%s was destroyed by %s.", s.Name, g.fleetLabels(raiders[att], owner.ID)))
 				} else {
 					a.Message(fmt.Sprintf("Our ships attacked the %s %s (%d/%d armor left).", owner.Name, s.Name, s.Armor, s.MaxArmor))
-					owner.Message(fmt.Sprintf("%s is under attack by the %s: %d/%d armor left.", s.Name, a.Name, s.Armor, s.MaxArmor))
+					owner.Message(fmt.Sprintf("%s is under attack by %s: %d/%d armor left.", s.Name, g.fleetLabels(raiders[att], owner.ID), s.Armor, s.MaxArmor))
 				}
 			}
 		}
@@ -1202,5 +1209,41 @@ func (g *Game) loadColonists(f *Fleet, pl *Planet) {
 	f.Cargo.Colonists += kt
 	if !f.Repeat {
 		owner.Message(fmt.Sprintf("%s took on %d colonists at %s.", f.Name, kt*100, pl.Name))
+	}
+}
+
+// reportSightings warns each player when an armed enemy fleet comes within
+// threatRange of one of their worlds, once per approach.
+func (g *Game) reportSightings() {
+	for _, p := range g.Players {
+		if p.IsAI || p.Eliminated {
+			continue
+		}
+		was := map[int]bool{}
+		for _, id := range p.Sighted {
+			was[id] = true
+		}
+		var now []int
+		for _, f := range g.aiVisibleEnemies(p) {
+			pl := g.aiNearestOwn(p, f.X, f.Y)
+			if pl == nil {
+				continue
+			}
+			d := dist(f.X, f.Y, pl.X, pl.Y)
+			if d > threatRange {
+				continue
+			}
+			now = append(now, f.ID)
+			if was[f.ID] {
+				continue
+			}
+			ships := g.FleetStats(f).Ships
+			where := fmt.Sprintf("%.0f ly from %s", d, pl.Name)
+			if d < 0.01 {
+				where = "at " + pl.Name
+			}
+			p.Message(fmt.Sprintf("Enemy sighted: %s (%d armed ship%s) %s.", g.FleetLabel(f, p.ID), ships, plural(ships), where))
+		}
+		p.Sighted = now
 	}
 }

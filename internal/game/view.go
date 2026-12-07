@@ -331,7 +331,7 @@ func (g *Game) ViewFor(p *Player) GameView {
 			}
 			me.Totals.Ships += fv.Ships
 		} else {
-			fv.Name = owner.Name + " fleet"
+			fv.Name = g.FleetLabel(f, p.ID)
 		}
 		v.Fleets = append(v.Fleets, fv)
 	}
