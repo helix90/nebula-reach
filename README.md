@@ -78,7 +78,9 @@ JavaScript client, and it runs on Fly.io.
 - **Fleets.** Waypoints with per-leg warp speed (distance per turn = warp²) and tasks
   (colonize, unload/invade, load minerals or colonists, mine/collect, build station). Fleets can split, merge and
   transfer cargo. Fleets of one empire at the same spot share one map marker with a
-  count; click it to list them, pick one, or (for your own) merge them all into the largest. Tick **↻ Repeat orders** to send a fleet round its waypoints again
+  count; click it to list them, pick one, or (for your own) merge them all into the largest. Count badges never touch
+  each other, and a marker that would cover a planet name is nudged aside, with a thin
+  line back to the fleet's real position. Tick **↻ Repeat orders** to send a fleet round its waypoints again
   and again. In a repeating route, a Mine waypoint means "mine until the hold is full,
   then carry on", so *asteroid (Mine) → home (Unload) + Repeat* is a complete mining
   run.

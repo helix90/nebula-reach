@@ -420,7 +420,34 @@ class GameUI {
 
   groupPos(g) {
     const [x, y] = this.basePos(g.fleets[0]);
-    return [x + g.slot * 13, y];
+    const [ax, ay] = g.adj || [0, 0];
+    return [x + g.slot * 13 + ax, y + ay];
+  }
+
+  // layoutMarkers nudges fleet markers that would sit on a planet name to
+  // the nearest spot clear of names and other markers. The shift is kept in
+  // g.adj so clicks and the selection ring follow the drawn marker.
+  layoutMarkers(groups, names) {
+    const hits = (r, list, skip) => list.reduce((n, o, i) => (i !== skip && r[0] < o[2] && r[2] > o[0] && r[1] < o[3] && r[3] > o[1] ? n + 1 : n), 0);
+    const box = (x, y) => [x - 10, y - 10, x + 10, y + 10];
+    groups.forEach((g) => (g.adj = [0, 0]));
+    const marks = groups.map((g) => box(...this.groupPos(g)));
+    const dirs = [[0, -1], [1, 0], [-1, 0], [1, -1], [-1, -1], [1, 1], [-1, 1], [0, 1]];
+    groups.forEach((g, i) => {
+      if (!hits(marks[i], names)) return;
+      const [x, y] = this.groupPos(g);
+      let best = null, bestScore = Infinity;
+      for (const d of [6, 10, 14, 18, 24, 30]) {
+        for (const [dx, dy] of dirs) {
+          const r = box(x + dx * d, y + dy * d);
+          const score = hits(r, names) * 100 + hits(r, marks, i) * 10 + d / 100;
+          if (score < bestScore) { bestScore = score; best = [dx * d, dy * d, r]; }
+        }
+        if (bestScore < 1) break;
+      }
+      g.adj = [best[0], best[1]];
+      marks[i] = best[2];
+    });
   }
 
   // drawBadges places fleet-count badges so they touch neither each other
@@ -589,7 +616,8 @@ class GameUI {
 
     // Planets. Their discs and names are kept clear of fleet badges.
     const boxes = [];
-    const nameBox = (name, x, y) => { const w = ctx.measureText(name).width / 2; boxes.push([x - w, y - 7, x + w, y + 4]); };
+    const names = [];
+    const nameBox = (name, x, y) => { const w = ctx.measureText(name).width / 2; const r = [x - w, y - 7, x + w, y + 4]; boxes.push(r); names.push(r); };
     for (const p of v.planets) {
       const [x, y] = this.toScreen(p.x, p.y);
       if (x < -50 || y < -50 || x > W + 50 || y > H + 50) continue;
@@ -644,10 +672,18 @@ class GameUI {
     // Fleets: one marker per empire per spot, with a count when several
     // fleets share it.
     const badges = [];
+    this.layoutMarkers(this.fleetGroups(), names);
     for (const g of this.fleetGroups()) {
       const f = g.fleets[0];
       const [x, y] = this.groupPos(g);
       const col = v.players[f.owner].color;
+      if (g.adj[0] || g.adj[1]) {
+        // Moved off a planet name: a thin line and dot mark the true spot.
+        const tx = x - g.adj[0], ty = y - g.adj[1];
+        ctx.strokeStyle = col; ctx.fillStyle = col; ctx.globalAlpha = 0.7;
+        ctx.beginPath(); ctx.moveTo(tx, ty); ctx.lineTo(x, y); ctx.stroke();
+        ctx.beginPath(); ctx.arc(tx, ty, 1.5, 0, Math.PI * 2); ctx.fill(); ctx.globalAlpha = 1;
+      }
       ctx.fillStyle = col;
       ctx.strokeStyle = '#000';
       ctx.beginPath();
