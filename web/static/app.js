@@ -423,6 +423,46 @@ class GameUI {
     return [x + g.slot * 13, y];
   }
 
+  // drawBadges places fleet-count badges so they touch neither each other
+  // nor other markers: each tries spots round its marker, nearest first, and
+  // takes the first clear one (or the least crowded). A badge moved away from
+  // its marker gets a thin leader line back to it.
+  drawBadges(ctx, badges, boxes) {
+    ctx.font = 'bold 9px sans-serif';
+    const H = 11, gap = 2;
+    const overlap = (r) => boxes.reduce((n, o) => {
+      const w = Math.min(r[2], o[2]) - Math.max(r[0], o[0]) + gap, h = Math.min(r[3], o[3]) - Math.max(r[1], o[1]) + gap;
+      return w > 0 && h > 0 ? n + w * h : n;
+    }, 0);
+    const dirs = [[1, 1], [1, -1], [-1, 1], [-1, -1], [1, 0], [-1, 0], [0, 1], [0, -1]];
+    badges.sort((a, b) => b.n - a.n);
+    for (const bd of badges) {
+      const W = ctx.measureText(bd.label).width + 5;
+      let best = null, bestScore = Infinity;
+      for (const ring of [0, 1, 2, 3]) {
+        for (const [dx, dy] of dirs) {
+          const cx = bd.x + dx * (4 + W / 2 + ring * 9), cy = bd.y + dy * (3 + H / 2 + ring * 8);
+          const r = [cx - W / 2, cy - H / 2, cx + W / 2, cy + H / 2];
+          const score = overlap(r) * 100 + ring;
+          if (score < bestScore) { bestScore = score; best = r; }
+          if (score === ring) break;
+        }
+        if (bestScore < 100) break;
+      }
+      boxes.push(best);
+      const [x0, y0, x1, y1] = best;
+      const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+      if (Math.hypot(cx - bd.x, cy - bd.y) > 16) {
+        ctx.strokeStyle = bd.col; ctx.globalAlpha = 0.6;
+        ctx.beginPath(); ctx.moveTo(bd.x, bd.y); ctx.lineTo(cx, cy); ctx.stroke(); ctx.globalAlpha = 1;
+      }
+      ctx.fillStyle = 'rgba(8,12,24,.9)'; ctx.strokeStyle = bd.col;
+      ctx.beginPath(); ctx.rect(x0, y0, x1 - x0, y1 - y0); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(bd.label, cx, cy + 0.5);
+    }
+  }
+
   // fleetGroups bundles fleets of one empire at one spot. Own groups come
   // first at each spot, then the others in player order.
   fleetGroups() {
@@ -547,19 +587,23 @@ class GameUI {
       ctx.lineWidth = 1;
     }
 
-    // Planets.
+    // Planets. Their discs and names are kept clear of fleet badges.
+    const boxes = [];
+    const nameBox = (name, x, y) => { const w = ctx.measureText(name).width / 2; boxes.push([x - w, y - 7, x + w, y + 4]); };
     for (const p of v.planets) {
       const [x, y] = this.toScreen(p.x, p.y);
       if (x < -50 || y < -50 || x > W + 50 || y > H + 50) continue;
       if (p.asteroid) {
         ctx.fillStyle = p.known ? '#b59a72' : '#5a5247';
         for (const [dx, dy, rr] of ASTEROID_ROCKS) { ctx.beginPath(); ctx.arc(x + dx, y + dy, rr, 0, Math.PI * 2); ctx.fill(); }
+        boxes.push([x - 6, y - 6, x + 6, y + 6]);
         if (v.fleets.some((f) => f.own && f.mining && f.mineSite === p.id)) {
           ctx.strokeStyle = '#e0b85a'; ctx.setLineDash([2, 3]); ctx.beginPath(); ctx.arc(x, y, 9, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
         }
         if (showNames && s > 0.7) {
           ctx.fillStyle = '#8a7f6c'; ctx.font = 'italic 10px system-ui'; ctx.textAlign = 'center';
           ctx.fillText(p.name, x, y + 15);
+          nameBox(p.name, x, y + 15);
         }
         continue;
       }
@@ -571,6 +615,7 @@ class GameUI {
       }
       ctx.fillStyle = col;
       ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+      boxes.push([x - r - 2, y - r - 2, x + r + 2, y + r + 2]);
       if (p.owner === me.id) {
         ctx.strokeStyle = col; ctx.beginPath(); ctx.arc(x, y, r + 3, 0, Math.PI * 2); ctx.stroke();
       }
@@ -580,6 +625,7 @@ class GameUI {
         ctx.font = '11px system-ui';
         ctx.textAlign = 'center';
         ctx.fillText(p.name, x, y + r + 13);
+        nameBox(p.name, x, y + r + 13);
       }
     }
 
@@ -597,6 +643,7 @@ class GameUI {
 
     // Fleets: one marker per empire per spot, with a count when several
     // fleets share it.
+    const badges = [];
     for (const g of this.fleetGroups()) {
       const f = g.fleets[0];
       const [x, y] = this.groupPos(g);
@@ -615,16 +662,10 @@ class GameUI {
       ctx.lineTo(x + Math.cos(ang - 2.5) * sz, y + Math.sin(ang - 2.5) * sz);
       ctx.closePath(); ctx.fill(); ctx.stroke();
       if (!f.own) { ctx.strokeStyle = '#e35d6a'; ctx.beginPath(); ctx.arc(x, y, 8, 0, Math.PI * 2); ctx.stroke(); }
-      if (g.fleets.length > 1) {
-        const label = String(g.fleets.length);
-        ctx.font = 'bold 9px sans-serif';
-        const w = ctx.measureText(label).width + 5;
-        ctx.fillStyle = 'rgba(8,12,24,.9)'; ctx.strokeStyle = col;
-        ctx.beginPath(); ctx.rect(x + 4, y + 3, w, 11); ctx.fill(); ctx.stroke();
-        ctx.fillStyle = '#fff'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-        ctx.fillText(label, x + 6.5, y + 9);
-      }
+      if (g.fleets.length > 1) badges.push({ x, y, col, label: String(g.fleets.length), n: g.fleets.length });
+      boxes.push([x - 7, y - 7, x + 7, y + 7]);
     }
+    this.drawBadges(ctx, badges, boxes);
 
     // Selection.
     if (this.sel) {
