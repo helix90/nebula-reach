@@ -408,10 +408,52 @@ class GameUI {
 
   // Screen offset for fleets so they don't sit on top of their planet.
   fleetPos(f) {
+    const g = this.groupOf(f);
+    return g ? this.groupPos(g) : this.basePos(f);
+  }
+
+  basePos(f) {
     const [sx, sy] = this.toScreen(f.x, f.y);
     if (f.planetId >= 0) return [sx + 9, sy - 9];
     return [sx, sy];
   }
+
+  groupPos(g) {
+    const [x, y] = this.basePos(g.fleets[0]);
+    return [x + g.slot * 13, y];
+  }
+
+  // fleetGroups bundles fleets of one empire at one spot. Own groups come
+  // first at each spot, then the others in player order.
+  fleetGroups() {
+    const v = this.view;
+    if (this._groupsView === v) return this._groups;
+    const bySpot = new Map();
+    for (const f of v.fleets) {
+      const spot = `${f.x.toFixed(1)},${f.y.toFixed(1)}`;
+      if (!bySpot.has(spot)) bySpot.set(spot, new Map());
+      const owners = bySpot.get(spot);
+      if (!owners.has(f.owner)) owners.set(f.owner, { key: `${spot}/${f.owner}`, owner: f.owner, own: f.own, fleets: [] });
+      owners.get(f.owner).fleets.push(f);
+    }
+    const groups = [];
+    this._fleetGroup = new Map();
+    for (const owners of bySpot.values()) {
+      const list = [...owners.values()].sort((a, b) => (b.own ? 1 : 0) - (a.own ? 1 : 0) || a.owner - b.owner);
+      list.forEach((g, i) => {
+        g.slot = i;
+        g.ships = g.fleets.reduce((n, f) => n + f.ships, 0);
+        groups.push(g);
+        g.fleets.forEach((f) => this._fleetGroup.set(f.id, g));
+      });
+    }
+    this._groups = groups;
+    this._groupsView = v;
+    return groups;
+  }
+
+  groupOf(f) { this.fleetGroups(); return this._fleetGroup.get(f.id); }
+  groupByKey(key) { return this.fleetGroups().find((g) => g.key === key); }
 
   hitTest(sx, sy) {
     let best = null, bd = 14;
@@ -421,10 +463,10 @@ class GameUI {
       if (d < bd) { bd = d; best = { type: 'planet', id: p.id }; }
     }
     let bf = null, bfd = 9;
-    for (const f of this.view.fleets) {
-      const [x, y] = this.fleetPos(f);
+    for (const g of this.fleetGroups()) {
+      const [x, y] = this.groupPos(g);
       const d = Math.hypot(x - sx, y - sy);
-      if (d < bfd) { bfd = d; bf = { type: 'fleet', id: f.id }; }
+      if (d < bfd) { bfd = d; bf = g.fleets.length === 1 ? { type: 'fleet', id: g.fleets[0].id } : { type: 'group', key: g.key }; }
     }
     // Prefer a fleet marker when clicked precisely.
     if (bf && (!best || bfd < 6)) return bf;
@@ -553,15 +595,17 @@ class GameUI {
       ctx.fillRect(x + 6, y - 11, 6, 6); ctx.strokeRect(x + 6, y - 11, 6, 6);
     }
 
-    // Fleets.
-    for (const f of v.fleets) {
-      const [x, y] = this.fleetPos(f);
+    // Fleets: one marker per empire per spot, with a count when several
+    // fleets share it.
+    for (const g of this.fleetGroups()) {
+      const f = g.fleets[0];
+      const [x, y] = this.groupPos(g);
       const col = v.players[f.owner].color;
       ctx.fillStyle = col;
       ctx.strokeStyle = '#000';
       ctx.beginPath();
       let ang = -Math.PI / 2;
-      if (f.own && f.waypoints && f.waypoints.length) {
+      if (g.fleets.length === 1 && f.own && f.waypoints && f.waypoints.length) {
         const w = f.waypoints[0];
         if (Math.hypot(w.x - f.x, w.y - f.y) > 0.01) ang = Math.atan2(w.y - f.y, w.x - f.x);
       }
@@ -571,12 +615,22 @@ class GameUI {
       ctx.lineTo(x + Math.cos(ang - 2.5) * sz, y + Math.sin(ang - 2.5) * sz);
       ctx.closePath(); ctx.fill(); ctx.stroke();
       if (!f.own) { ctx.strokeStyle = '#e35d6a'; ctx.beginPath(); ctx.arc(x, y, 8, 0, Math.PI * 2); ctx.stroke(); }
+      if (g.fleets.length > 1) {
+        const label = String(g.fleets.length);
+        ctx.font = 'bold 9px sans-serif';
+        const w = ctx.measureText(label).width + 5;
+        ctx.fillStyle = 'rgba(8,12,24,.9)'; ctx.strokeStyle = col;
+        ctx.beginPath(); ctx.rect(x + 4, y + 3, w, 11); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#fff'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+        ctx.fillText(label, x + 6.5, y + 9);
+      }
     }
 
     // Selection.
     if (this.sel) {
       let x, y;
       if (this.sel.type === 'planet') { const p = this.planet(this.sel.id); [x, y] = this.toScreen(p.x, p.y); }
+      else if (this.sel.type === 'group') { const g = this.groupByKey(this.sel.key); if (g) [x, y] = this.groupPos(g); }
       else { const f = this.fleet(this.sel.id); if (f) [x, y] = this.fleetPos(f); }
       if (x !== undefined) {
         ctx.strokeStyle = '#e9a23b'; ctx.lineWidth = 2;
@@ -605,11 +659,42 @@ class GameUI {
     }
     if (!this.sel) { el.innerHTML = '<p class="muted">Click a planet or fleet on the map.</p>'; return; }
     if (this.sel.type === 'planet') this.panelPlanet(el, this.planet(this.sel.id));
+    else if (this.sel.type === 'group') this.panelGroup(el);
     else {
       const f = this.fleet(this.sel.id);
       if (!f) { el.innerHTML = '<p class="muted">Fleet no longer visible.</p>'; return; }
       this.panelFleet(el, f);
     }
+  }
+
+  // panelGroup lists the fleets of one empire sharing a spot.
+  panelGroup(el) {
+    const g = this.groupByKey(this.sel.key);
+    if (!g) { el.innerHTML = '<p class="muted">Those fleets have moved on.</p>'; return; }
+    if (g.fleets.length === 1) { this.sel = { type: 'fleet', id: g.fleets[0].id }; return this.panelSelect(el); }
+    const v = this.view;
+    const owner = v.players[g.owner];
+    const f0 = g.fleets[0];
+    const where = f0.planetId >= 0 ? `at <a href="#" data-planet="${f0.planetId}">${esc(this.planet(f0.planetId).name)}</a>` : `in deep space (${f0.x.toFixed(0)}, ${f0.y.toFixed(0)})`;
+    const armed = g.fleets.filter((f) => f.stats ? f.stats.damage > 0 : true).length;
+    let h = `<h3><span class="dot" style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${owner.color}"></span>
+      ${g.own ? 'Our fleets' : `${esc(owner.name)} fleets`} ${where}</h3>
+      <p class="muted">${g.fleets.length} fleets, ${fmt(g.ships)} ships${g.own ? ` (${armed} armed)` : ''}. Click one to select it.</p>
+      <table class="grid"><tr><th>Fleet</th><th>Ships</th>${g.own ? '<th>Orders</th>' : ''}</tr>
+      ${g.fleets.map((f) => `<tr class="clickable" data-pick="${f.id}"><td>${esc(f.name)}</td><td>${f.ships}</td>${g.own ? `<td class="muted" style="font-size:12px">${f.waypoints && f.waypoints.length ? `→ ${esc(f.waypoints[f.waypoints.length - 1].planetId >= 0 ? this.planet(f.waypoints[f.waypoints.length - 1].planetId).name : 'deep space')}${f.repeat ? ' ↻' : ''}` : 'holding'}</td>` : ''}</tr>`).join('')}</table>`;
+    const lead = g.fleets.reduce((x, y) => (y.ships > x.ships ? y : x));
+    if (g.own) h += `<p><button id="g-merge" class="primary">Merge all ${g.fleets.length} into ${esc(lead.name)}</button></p>`;
+    el.innerHTML = h;
+    this.bindPlanetLinks(el);
+    $$('[data-pick]', el).forEach((r) => (r.onclick = () => { this.sel = { type: 'fleet', id: +r.dataset.pick }; this.renderPanel(); this.draw(); }));
+    if ($('#g-merge', el)) $('#g-merge', el).onclick = async () => {
+      try {
+        for (const f of g.fleets) if (f !== lead) await this.call('POST', `/fleets/${lead.id}/merge`, { fromId: f.id });
+        toast(`Merged into ${lead.name}`);
+      } catch (err) { toast(err.message, true); }
+      this.sel = { type: 'fleet', id: lead.id };
+      await this.refresh(false);
+    };
   }
 
   envBars(p) {
