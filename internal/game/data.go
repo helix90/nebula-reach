@@ -284,8 +284,8 @@ var Components = []Component{
 	{ID: "genetailor", Name: "Gene Tailoring", Kind: KindGenetics, Cost: 0, Req: Requirement{FieldBiotech, 2}, GrowthPct: 15},
 	{ID: "gestation", Name: "Rapid Gestation", Kind: KindGenetics, Parents: []string{"genetailor"}, Req: Requirement{FieldBiotech, 6}, GrowthPct: 20},
 	{ID: "nurseries", Name: "Hive Nurseries", Kind: KindGenetics, Parents: []string{"gestation"}, Req: Requirement{FieldBiotech, 11}, GrowthPct: 30},
-	{ID: "adaptive", Name: "Adaptive Physiology", Kind: KindGenetics, Parents: []string{"genetailor"}, Req: Requirement{FieldBiotech, 7}, TolBonus: 6},
-	{ID: "panspecies", Name: "Panspecies Genome", Kind: KindGenetics, Parents: []string{"adaptive", "nurseries"}, Req: Requirement{FieldBiotech, 15}, TolBonus: 10, GrowthPct: 10},
+	{ID: "adaptive", Name: "Adaptive Physiology", Kind: KindGenetics, Parents: []string{"genetailor"}, Req: Requirement{FieldBiotech, 7}, TolBonus: 4},
+	{ID: "panspecies", Name: "Panspecies Genome", Kind: KindGenetics, Parents: []string{"adaptive", "nurseries"}, Req: Requirement{FieldBiotech, 15}, TolBonus: 6, GrowthPct: 10},
 
 	// ---- Race-unique components ----
 	{ID: "harmonic", Name: "Harmonic Ward", Kind: KindShield, Race: "solari", Mass: 1, Cost: 6, Minerals: Minerals{1, 0, 3}, Req: Requirement{FieldEnergy, 0}, Shield: 30, Regen: 10},

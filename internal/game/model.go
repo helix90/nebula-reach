@@ -447,7 +447,7 @@ func (p *Player) EffectiveTolerance() [NumEnv]int {
 		if base <= 0 {
 			base = p.Race.Tolerance
 		}
-		t[i] = base + 2*p.Tech[FieldBiotech] + p.geneticsBonus().TolBonus
+		t[i] = base + p.Tech[FieldBiotech] + p.geneticsBonus().TolBonus
 	}
 	return t
 }

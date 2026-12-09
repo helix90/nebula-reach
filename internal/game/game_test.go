@@ -1278,8 +1278,8 @@ func TestBiotechParts(t *testing.T) {
 	if got := p.GrowthRate(); math.Abs(got-base*1.35) > 1e-9 {
 		t.Fatalf("growth with two genetics = %v, want %v", got, base*1.35)
 	}
-	if got := p.EffectiveTolerance(); got[0] != tol[0]+2*7+6 {
-		t.Fatalf("tolerance = %v, want %v", got[0], tol[0]+2*7+6)
+	if got := p.EffectiveTolerance(); got[0] != tol[0]+7+4 {
+		t.Fatalf("tolerance = %v, want %v", got[0], tol[0]+7+4)
 	}
 	// Genetics can't be fitted to a ship.
 	if err := g.ValidateDesign(p, &Design{Name: "x", Hull: "corvette", Slots: []string{"ion", "", "", "genetailor"}}); err == nil {
