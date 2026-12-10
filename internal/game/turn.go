@@ -1208,7 +1208,7 @@ func (g *Game) buildStation(f *Fleet, pl *Planet) {
 		default:
 			ds := d.Stats()
 			g.NextStationID++
-			s = &Station{ID: g.NextStationID, Owner: f.Owner, Name: pl.Name + " Dock", PlanetID: pl.ID, Dock: true,
+			s = &Station{ID: g.NextStationID, Owner: f.Owner, Name: pl.Name + " Dock", PlanetID: pl.ID, Dock: true, Mining: ds.Mining * 2,
 				Cap: 300 + ds.Cargo*2, Armor: 500 + ds.Armor, Scan: max(30, ds.Scan), Built: g.Turn}
 			s.MaxArmor = s.Armor
 			g.Stations = append(g.Stations, s)

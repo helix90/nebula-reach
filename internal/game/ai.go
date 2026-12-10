@@ -60,7 +60,7 @@ func init() {
 }
 
 var aiKindPriority = map[string]float64{KindWeapon: 3, KindArmor: 2.5, KindShield: 2, KindEngine: 1.8,
-	KindComputer: 1.2, KindScanner: 0.8, KindCargo: 0.3, KindColony: 1.2, KindFuel: 0.1, KindGenetics: 2.2, KindBlight: 0.8}
+	KindComputer: 1.2, KindScanner: 0.8, KindCargo: 0.3, KindColony: 1.2, KindFuel: 0.1, KindGenetics: 2.2, KindBlight: 0.8, KindStation: 1}
 
 // aiProject picks a branch technology to develop when nothing is underway.
 func (g *Game) aiProject(p *Player) {
@@ -244,6 +244,17 @@ func (g *Game) aiDesigns(p *Player) {
 			p.addDesign("AI Station Ship", "miningbarge", tankEngine, kit, drill, hold)
 		}
 	}
+	// Dock ship: a dock kit plus a drill, so the forward dock mines the
+	// minerals it builds with.
+	if ComponentByID("dockkit") != nil && p.CanUse(ComponentByID("dockkit")) && drill != "" && hold != "" {
+		ds := p.designByName("AI Dock Ship")
+		if ds == nil || ds.Slots[0] != tankEngine || ds.Slots[2] != drill {
+			if ds != nil {
+				ds.Name = "AI Dock Ship (old)"
+			}
+			p.addDesign("AI Dock Ship", "miningbarge", tankEngine, "dockkit", drill, hold)
+		}
+	}
 	// Scouts use the race's best scanner and engine.
 	scan := g.bestComponent(p, KindScanner, func(a, b *Component) bool { return a.Scan > b.Scan })
 	scoutEngine := engine
@@ -344,6 +355,18 @@ func (g *Game) aiProduction(p *Player) {
 	miner := p.designByName("AI Miner")
 	miners := g.aiCountShips(p, func(s DesignStats) bool { return s.Mining > 0 && !s.Station })
 	stationShip := p.designByName("AI Station Ship")
+	dockShip := p.designByName("AI Dock Ship")
+	docks := g.aiCountShips(p, func(s DesignStats) bool { return s.Dock })
+	for _, s := range g.Stations {
+		if s.Owner == p.ID && s.Dock {
+			docks++
+		}
+	}
+	wantDocks := 0
+	if dockShip != nil && g.Turn > per.WarTurn && g.aiFrontSite(p) != nil {
+		wantDocks = 1
+	}
+	g.aiDockQueues(p)
 	stations := g.aiCountShips(p, func(s DesignStats) bool { return s.Station })
 	for _, s := range g.Stations {
 		if s.Owner == p.ID {
@@ -413,6 +436,9 @@ func (g *Game) aiProduction(p *Player) {
 			case colonizers < min(per.Colonizers, targets) && pl.Pop > per.ColonyPop:
 				q = append(q, QueueItem{Kind: ItemShip, DesignID: colonizer.ID, Count: 1})
 				colonizers++
+			case docks < wantDocks && res >= 50:
+				q = append(q, QueueItem{Kind: ItemShip, DesignID: dockShip.ID, Count: 1})
+				docks++
 			case stationShip != nil && stations < wantStations && res >= 40:
 				q = append(q, QueueItem{Kind: ItemShip, DesignID: stationShip.ID, Count: 1})
 				stations++
@@ -523,7 +549,7 @@ func (g *Game) aiCanReach(f *Fleet, fs FleetStats, x, y float64, andBack bool) b
 	}
 	d := dist(f.X, f.Y, x, y)
 	if andBack {
-		if home := g.aiNearestOwn(g.Players[f.Owner], x, y); home != nil {
+		if home := g.aiNearestBase(g.Players[f.Owner], x, y); home != nil {
 			d += dist(x, y, home.X, home.Y)
 		}
 	}
@@ -621,6 +647,12 @@ func (g *Game) aiMiners(p *Player) {
 			continue
 		}
 		fs := g.FleetStats(f)
+		if fs.Dock {
+			if site := g.aiFrontSite(p); site != nil && g.aiCanReach(f, fs, site.X, site.Y, false) {
+				f.Waypoints = []Waypoint{{X: site.X, Y: site.Y, PlanetID: site.ID, Warp: fs.IdealWarp, Task: TaskStation}}
+			}
+			continue
+		}
 		if fs.Station {
 			g.aiDeployStation(p, f, fs, taken)
 			continue
@@ -807,6 +839,118 @@ func (g *Game) aiStationUpgrades(p *Player) {
 				_ = g.UpgradeStation(p, s.ID, o.Kind)
 				break
 			}
+		}
+	}
+}
+
+// ---- Forward docks ----
+
+func (g *Game) aiOwnPlanets(p *Player) int {
+	n := 0
+	for _, pl := range g.Planets {
+		if pl.Owner == p.ID {
+			n++
+		}
+	}
+	return n
+}
+
+// aiNearestBase is the closest place a fleet can refuel: one of our worlds
+// or a working orbital dock of ours.
+func (g *Game) aiNearestBase(p *Player, x, y float64) *Planet {
+	best := g.aiNearestOwn(p, x, y)
+	for _, s := range g.Stations {
+		if s.Owner != p.ID || !s.Dock {
+			continue
+		}
+		if pl := g.Planet(s.PlanetID); pl != nil && g.dockServes(pl, p.ID) &&
+			(best == nil || dist(x, y, pl.X, pl.Y) < dist(x, y, best.X, best.Y)) {
+			best = pl
+		}
+	}
+	return best
+}
+
+// aiFrontSite picks where a forward dock should go: an unclaimed asteroid
+// field or world, close to the nearest known enemy world but no more than
+// aiDockReach from our own worlds, and not on top of either. Mineable sites
+// are preferred, since the dock mines what it builds with.
+const aiDockReach = 120
+
+func (g *Game) aiFrontSite(p *Player) *Planet {
+	var enemy []*Planet
+	for _, pl := range g.Planets {
+		if in := p.Intel[pl.ID]; in != nil && in.Owner >= 0 && in.Owner != p.ID {
+			enemy = append(enemy, pl)
+		}
+	}
+	if len(enemy) == 0 {
+		return nil
+	}
+	var best *Planet
+	bestV := 0.0
+	for _, pl := range g.Planets {
+		in := p.Intel[pl.ID]
+		if in == nil || in.Owner >= 0 {
+			continue
+		}
+		if s := g.StationAt(pl.ID); s != nil && (s.Owner != p.ID || s.Dock) {
+			continue
+		}
+		own := g.aiNearestOwn(p, pl.X, pl.Y)
+		if own == nil {
+			return nil
+		}
+		dOwn := dist(pl.X, pl.Y, own.X, own.Y)
+		if dOwn < 25 || dOwn > aiDockReach {
+			continue
+		}
+		dEnemy := math.Inf(1)
+		for _, e := range enemy {
+			dEnemy = math.Min(dEnemy, dist(pl.X, pl.Y, e.X, e.Y))
+		}
+		if dEnemy < 15 {
+			continue
+		}
+		v := dEnemy + dOwn/2 - float64(in.Conc.Total())/20
+		if best == nil || v < bestV {
+			best, bestV = pl, v
+		}
+	}
+	if best != nil {
+		// Only worth it when the front is well away from our worlds. (A/B
+		// tests: building docks for closer fronts, or two of them, made the
+		// AI weaker.)
+		own := g.aiNearestOwn(p, best.X, best.Y)
+		near := math.Inf(1)
+		for _, e := range enemy {
+			near = math.Min(near, dist(own.X, own.Y, e.X, e.Y))
+		}
+		if near < 90 {
+			return nil
+		}
+	}
+	return best
+}
+
+// aiDockQueues has our working docks build warships whenever their storage
+// holds enough minerals for one.
+func (g *Game) aiDockQueues(p *Player) {
+	warship := p.designByName("AI Warship")
+	if warship == nil {
+		return
+	}
+	cost, ok := ItemCost(p, QueueItem{Kind: ItemShip, DesignID: warship.ID})
+	if !ok {
+		return
+	}
+	for _, s := range g.Stations {
+		pl := g.Planet(s.PlanetID)
+		if s.Owner != p.ID || !s.Dock || len(s.Queue) > 0 || pl == nil || !g.dockServes(pl, p.ID) {
+			continue
+		}
+		if s.Stock.Covers(cost.Minerals) {
+			s.Queue = []QueueItem{{Kind: ItemShip, DesignID: warship.ID, Count: 1}}
 		}
 	}
 }

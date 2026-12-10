@@ -167,12 +167,18 @@ JavaScript client, and it runs on Fly.io.
   - refuels your fleets there each turn, just like your own worlds;
   - builds ships from its own **Dock queue** (ships only), paying up to 40 resources a
     turn out of your research budget and minerals from its storage. Unload minerals
-    there to fill it, or give it a drill refit so it mines its own. At your own world it
+    there to fill it, or let it mine its own: a dock deployed from a ship carrying
+    mining lasers mines at twice their rate, and a drill refit adds mining later. At your own world it
     uses the planet's surface instead. New ships start at the dock with full tanks;
   - has 500 armor (300 more when added to a station) and a 30 ly scanner, and shuts
     down while an armed enemy fleet is in orbit or another empire holds the world.
 
-  The AI doesn't build docks yet.
+  The AI builds one forward dock once it is at war and the nearest enemy world is
+  90 ly or more from its own worlds. It picks an unclaimed asteroid field or world close
+  to that enemy but within 120 ly of its own worlds, preferring rich mining sites, since
+  its dock ships carry a drill. Its fleets treat the dock as a base for fuel range and
+  retreats, the dock builds warships whenever its storage can pay for one, and those
+  ships gather there until there are enough to attack.
 - **Ramscoops.** A separate engine line at Propulsion 1, 4, 7, 11 and 16 burns no
   fuel at all, but each is one warp slower than the fueled drive of its tier. Ramscoop
   escorts add nothing to their fleet's fuel bill.

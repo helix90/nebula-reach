@@ -1630,3 +1630,57 @@ func TestOrbitalDocks(t *testing.T) {
 		}
 	}
 }
+
+func TestAIForwardDocks(t *testing.T) {
+	g := newTestGame(t, 2, 0, "medium")
+	p, enemy := g.Players[0], g.Players[1]
+	p.IsAI = true
+	p.Tech[FieldConstruction], p.Tech[FieldWeapons] = 6, 3
+	p.Unlocked["dockkit"] = true
+	g.aiDesigns(p)
+	ds := p.designByName("AI Dock Ship")
+	if ds == nil || !ds.Stats().Dock || ds.Stats().Mining == 0 {
+		t.Fatalf("AI dock ship %+v", ds)
+	}
+	// Let it see the whole galaxy, then look for a front site.
+	for _, pl := range g.Planets {
+		in := &PlanetIntel{Turn: g.Turn, Owner: pl.Owner, Env: pl.Env, Conc: pl.Conc}
+		p.Intel[pl.ID] = in
+	}
+	if site := g.aiFrontSite(p); site != nil {
+		own := g.aiNearestOwn(p, site.X, site.Y)
+		if d := dist(site.X, site.Y, own.X, own.Y); site.Owner >= 0 || d < 25 || d > aiDockReach {
+			t.Fatalf("front site %s is %.0f ly from our nearest world", site.Name, d)
+		}
+	}
+	// A dock deployed from it mines, counts as a base, and builds warships.
+	var rock *Planet
+	for _, pl := range g.Planets {
+		if pl.Asteroid && g.StationAt(pl.ID) == nil {
+			rock = pl
+			break
+		}
+	}
+	f := g.newFleet(p.ID, "Docker", rock.X, rock.Y)
+	f.Stacks = []Stack{{ds.ID, 1}}
+	f.Waypoints = []Waypoint{{X: rock.X, Y: rock.Y, PlanetID: rock.ID, Warp: 5, Task: TaskStation}}
+	g.arrivalTasks()
+	s := g.StationAt(rock.ID)
+	if s == nil || !s.Dock || s.Mining != ds.Stats().Mining*2 {
+		t.Fatalf("deployed dock %+v", s)
+	}
+	if b := g.aiNearestBase(p, rock.X, rock.Y); b != rock {
+		t.Fatalf("nearest base to the dock is %v", b)
+	}
+	s.Stock = Minerals{500, 500, 500}
+	g.aiDockQueues(p)
+	if len(s.Queue) != 1 || s.Queue[0].DesignID != p.designByName("AI Warship").ID {
+		t.Fatalf("dock queue %+v", s.Queue)
+	}
+	// An enemy warship in orbit takes it off the list of bases.
+	foe := g.newFleet(enemy.ID, "Raider", rock.X, rock.Y)
+	foe.Stacks = []Stack{{enemy.designByName("Picket").ID, 1}}
+	if b := g.aiNearestBase(p, rock.X, rock.Y); b == rock {
+		t.Fatal("blockaded dock still counted as a base")
+	}
+}

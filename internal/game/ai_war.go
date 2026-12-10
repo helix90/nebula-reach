@@ -118,6 +118,7 @@ func (g *Game) aiWarships(p *Player, home *Planet, warFleets []*Fleet) {
 	enemies := g.aiVisibleEnemies(p)
 	var ready []*Fleet // idle fleets that can be given a mission
 	var atHome []*Fleet
+	atDock := map[int][]*Fleet{} // idle fleets gathering at our forward docks
 	for _, f := range warFleets {
 		fs := g.FleetStats(f)
 		mine := fleetStrength(fs)
@@ -141,6 +142,8 @@ func (g *Game) aiWarships(p *Player, home *Planet, warFleets []*Fleet) {
 		switch {
 		case dist(f.X, f.Y, home.X, home.Y) < 0.01:
 			atHome = append(atHome, f)
+		case pl != nil && pl.Owner < 0 && g.dockServes(pl, p.ID):
+			atDock[pl.ID] = append(atDock[pl.ID], f)
 		case pl != nil && pl.Owner >= 0 && pl.Owner != p.ID:
 			// Keep bombarding.
 		case pl != nil && pl.Owner == p.ID:
@@ -164,6 +167,22 @@ func (g *Game) aiWarships(p *Player, home *Planet, warFleets []*Fleet) {
 	}
 	if len(atHome) > 0 {
 		ready = append(ready, atHome[0])
+	}
+	// Fleets at a forward dock merge, and set out once there are enough.
+	for _, id := range sortedKeys(func() map[int]int {
+		m := map[int]int{}
+		for k := range atDock {
+			m[k] = 1
+		}
+		return m
+	}()) {
+		fl := atDock[id]
+		for i := 1; i < len(fl); i++ {
+			_ = g.mergeAI(fl[0], fl[i])
+		}
+		if g.FleetStats(fl[0]).Ships >= per.MinFleet {
+			ready = append(ready, fl[0])
+		}
 	}
 
 	// Defense: send the nearest fleet that can win to each threatened world.
@@ -209,7 +228,7 @@ func (g *Game) aiWarships(p *Player, home *Planet, warFleets []*Fleet) {
 
 // aiRetreat sends a fleet back to the nearest friendly world.
 func (g *Game) aiRetreat(p *Player, f *Fleet, fs FleetStats) {
-	if dock := g.aiNearestOwn(p, f.X, f.Y); dock != nil && dist(dock.X, dock.Y, f.X, f.Y) > 0.01 {
+	if dock := g.aiNearestBase(p, f.X, f.Y); dock != nil && dist(dock.X, dock.Y, f.X, f.Y) > 0.01 {
 		aiSend(f, fs, dock)
 	} else {
 		f.Waypoints = nil
