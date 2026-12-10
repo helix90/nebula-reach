@@ -5,6 +5,7 @@ import (
 	"math"
 	"math/rand"
 	"sort"
+	"strconv"
 )
 
 // ReadyForTurn reports whether every active human has submitted.
@@ -393,6 +394,7 @@ func (g *Game) abandon(pl *Planet) {
 	pl.Mines, pl.Factories, pl.Defenses = 0, 0, 0
 	pl.Queue = nil
 	pl.Homeworld = false
+	pl.HabWatch = nil
 }
 
 // ---- Production, mining and research ----
@@ -695,6 +697,7 @@ func (g *Game) growth() {
 			continue
 		}
 		maxPop := g.MaxPop(pl, owner)
+		g.watchHabitability(pl, owner, maxPop)
 		if maxPop <= 0 {
 			h := owner.Habitability(pl.Env)
 			die := int(float64(pl.Pop)*(0.05+float64(-h)/400)) + 100
@@ -715,6 +718,58 @@ func (g *Game) growth() {
 			g.abandon(pl)
 		}
 	}
+}
+
+// watchHabitability warns a colony's owner, once, when the colony starts
+// to shrink: it holds more people than the world supports, or the world has
+// become unlivable (e.g. after a change to habitable ranges). The warning
+// comes again only after the colony has recovered.
+func (g *Game) watchHabitability(pl *Planet, owner *Player, maxPop int) {
+	h := owner.Habitability(pl.Env)
+	w := pl.HabWatch
+	if w == nil || w.Owner != owner.ID {
+		w = &HabWatch{Owner: owner.ID, Hab: h}
+		pl.HabWatch = w
+	}
+	strain := ""
+	switch {
+	case maxPop <= 0:
+		strain = "hostile"
+	case pl.Pop > maxPop:
+		strain = "over"
+	}
+	fell := ""
+	if h < w.Hab {
+		fell = fmt.Sprintf(" (habitability fell from %d%% to %d%%)", w.Hab, h)
+	}
+	if strain == "hostile" && w.Strain != "hostile" {
+		owner.Message(fmt.Sprintf("⚠ %s is no longer livable for our people%s. Its %s colonists will die out in about %d turns unless moved.",
+			pl.Name, fell, fmtPop(pl.Pop), turnsToDieOut(pl.Pop, h)))
+	} else if strain == "over" && w.Strain == "" {
+		owner.Message(fmt.Sprintf("⚠ %s can support only %s people%s but holds %s. It will lose about %s a turn until it fits.",
+			pl.Name, fmtPop(maxPop), fell, fmtPop(pl.Pop), fmtPop(max(100, (pl.Pop-maxPop)/10))))
+	}
+	w.Hab, w.Strain = h, strain
+}
+
+// turnsToDieOut is how many turns a colony lasts on an unlivable world.
+func turnsToDieOut(pop, hab int) int {
+	n := 0
+	for pop > 0 && n < 999 {
+		pop -= int(float64(pop)*(0.05+float64(-hab)/400)) + 100
+		pop = pop / 100 * 100
+		n++
+	}
+	return n
+}
+
+// fmtPop writes a population with thousands separators.
+func fmtPop(n int) string {
+	s := strconv.Itoa(n)
+	for i := len(s) - 3; i > 0; i -= 3 {
+		s = s[:i] + "," + s[i:]
+	}
+	return s
 }
 
 // ---- Intel, elimination and score ----

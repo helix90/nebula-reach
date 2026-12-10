@@ -1409,3 +1409,59 @@ func TestEnemyFleetNamesAndSightings(t *testing.T) {
 		t.Fatalf("bombard message: %v", me.Messages)
 	}
 }
+
+func TestHabitabilityWarnings(t *testing.T) {
+	g := newTestGame(t, 1, 0, "small")
+	p := g.Players[0]
+	var col *Planet
+	for _, pl := range g.Planets {
+		if pl.Owner < 0 && !pl.Asteroid {
+			col = pl
+			break
+		}
+	}
+	col.Owner, col.Pop, col.Env = p.ID, 20000, p.Race.Ideal
+	warnings := func() (n int, last string) {
+		for _, m := range p.Messages {
+			if strings.Contains(m, col.Name) && strings.HasPrefix(m, "⚠") {
+				n++
+				last = m
+			}
+		}
+		return
+	}
+	p.Messages = nil
+	g.growth()
+	if n, _ := warnings(); n != 0 {
+		t.Fatalf("healthy colony warned: %v", p.Messages)
+	}
+	// The world turns hostile: one warning naming the drop, then silence.
+	for i := range col.Env {
+		if p.Race.Ideal[i] < 50 {
+			col.Env[i] = 100
+		} else {
+			col.Env[i] = 0
+		}
+	}
+	g.growth()
+	g.growth()
+	n, last := warnings()
+	if n != 1 || !strings.Contains(last, "no longer livable") || !strings.Contains(last, "habitability fell from 100%") {
+		t.Fatalf("hostile warnings = %d, last %q", n, last)
+	}
+	// Livable again but crowded: a new warning about capacity.
+	col.Env = p.Race.Ideal
+	g.growth()
+	col.Pop = g.MaxPop(col, p) * 2
+	p.Messages = nil
+	g.growth()
+	g.growth()
+	if n, last := warnings(); n != 1 || !strings.Contains(last, "can support only") {
+		t.Fatalf("crowding warnings = %d, last %q", n, last)
+	}
+	// Losing the colony clears the watch.
+	g.abandon(col)
+	if col.HabWatch != nil {
+		t.Fatal("abandoned colony kept its watch")
+	}
+}

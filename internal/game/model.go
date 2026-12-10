@@ -128,6 +128,18 @@ type Planet struct {
 	// Dug counts kT stripped from the crust by mining ships; concentration
 	// drops as it builds up.
 	Dug Minerals `json:"dug"`
+	// HabWatch remembers the owner's habitability here and any warning
+	// already given, so a colony in trouble is reported once.
+	HabWatch *HabWatch `json:"habWatch,omitempty"`
+}
+
+// HabWatch is a colony's last seen habitability and strain: "" (fine),
+// "over" (more people than the world supports) or "hostile" (can't live
+// there at all).
+type HabWatch struct {
+	Owner  int    `json:"owner"`
+	Hab    int    `json:"hab"`
+	Strain string `json:"strain,omitempty"`
 }
 
 type Design struct {

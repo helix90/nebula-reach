@@ -216,6 +216,10 @@ JavaScript client, and it runs on Fly.io.
   When an armed enemy fleet comes within 80 ly of one of your worlds you get an
   **Enemy sighted** warning (once per approach). Battle reports also have a Replay
   button.
+  A colony that starts to shrink gets a ⚠ warning once: either it holds more people
+  than its world now supports (with the expected loss per turn), or the world is no
+  longer livable at all (with how many turns until it dies out). It warns again only
+  after the colony has recovered.
 - **Victory:** be the last empire standing.
 
 ## Running locally
