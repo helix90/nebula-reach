@@ -62,6 +62,14 @@ JavaScript client, and it runs on Fly.io.
   once and never fitted to ships: Gene Tailoring +15% growth, Rapid Gestation +20%,
   Hive Nurseries +30%, Adaptive Physiology ±4 habitable range, Panspecies Genome +10%
   growth and ±6 range. Growth bonuses add up and multiply the race's own rate.
+- **Bio-weapons** (Biotech, fit weapon or general slots): Spore Canister (level 5,
+  blight 1), Mycoblight Dispenser (9, blight 2) and Gene Plague Projector (13, blight 4).
+  Each turn a fleet carrying them sits over an enemy colony, every point of blight moves
+  the world one step away from its owner's ideal environment, on the axis that hurts
+  most; planetary defenses halve it. The world's habitability and population cap fall
+  for good, until the owner terraforms it back (25 resources a point). A ship
+  carrying only bio-weapons is unarmed, so escort it. Warlord and Raider AIs fit one to their warships, and
+  every AI terraforms blighted worlds.
 - **Ship design.** Fill hull slots with engines, weapons, shields, armor, scanners,
   targeting computers, fuel cells, cargo pods and colony modules. The designer shows
   range, battle speed, shield regeneration and targeting. Slots are grouped by type,

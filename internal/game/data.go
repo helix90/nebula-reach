@@ -109,6 +109,9 @@ const (
 	KindColony  = "colony"
 	// Genetics are empire-wide Biotech upgrades, not fitted to ships.
 	KindGenetics = "genetics"
+	// Bio-weapons blight enemy worlds, pushing their environment away from
+	// the owner's ideal while the carrier sits over an undefended colony.
+	KindBlight   = "blight"
 	KindComputer = "computer"
 )
 
@@ -155,6 +158,9 @@ type Component struct {
 	// rate); TolBonus widens the habitable range on every axis.
 	GrowthPct int `json:"growthPct,omitempty"`
 	TolBonus  int `json:"tolBonus,omitempty"`
+	// Blight is environment points per ship per turn a bio-weapon pushes an
+	// enemy world away from its owner's ideal.
+	Blight int `json:"blight,omitempty"`
 	// Ramscoop engines gather interstellar hydrogen and burn no fuel.
 	Ramscoop  bool    `json:"ramscoop,omitempty"`
 	Damage    int     `json:"damage,omitempty"`
@@ -287,6 +293,14 @@ var Components = []Component{
 	{ID: "adaptive", Name: "Adaptive Physiology", Kind: KindGenetics, Parents: []string{"genetailor"}, Req: Requirement{FieldBiotech, 7}, TolBonus: 4},
 	{ID: "panspecies", Name: "Panspecies Genome", Kind: KindGenetics, Parents: []string{"adaptive", "nurseries"}, Req: Requirement{FieldBiotech, 15}, TolBonus: 6, GrowthPct: 10},
 
+	// ---- Biotech: bio-weapons ----
+	// Fitted in weapon or general slots. Each turn a fleet sits over an
+	// enemy colony, every part pushes the world Blight points away from the
+	// owner's ideal (half while the world has planetary defenses).
+	{ID: "spores", Name: "Spore Canister", Kind: KindBlight, Mass: 6, Cost: 12, Minerals: Minerals{3, 2, 4}, Req: Requirement{FieldBiotech, 5}, Blight: 1},
+	{ID: "mycoblight", Name: "Mycoblight Dispenser", Kind: KindBlight, Parents: []string{"spores"}, Mass: 8, Cost: 24, Minerals: Minerals{5, 4, 8}, Req: Requirement{FieldBiotech, 9}, Blight: 2},
+	{ID: "geneplague", Name: "Gene Plague Projector", Kind: KindBlight, Parents: []string{"mycoblight"}, Mass: 10, Cost: 45, Minerals: Minerals{8, 8, 14}, Req: Requirement{FieldBiotech, 13}, Blight: 4},
+
 	// ---- Race-unique components ----
 	{ID: "harmonic", Name: "Harmonic Ward", Kind: KindShield, Race: "solari", Mass: 1, Cost: 6, Minerals: Minerals{1, 0, 3}, Req: Requirement{FieldEnergy, 0}, Shield: 30, Regen: 10},
 	{ID: "tidecaller", Name: "Tidecaller Hold", Kind: KindCargo, Race: "thalassi", Mass: 5, Cost: 8, Minerals: Minerals{6, 0, 3}, Req: Requirement{FieldConstruction, 0}, Cargo: 90},
@@ -322,7 +336,7 @@ func SlotAccepts(slot, kind string) bool {
 	case SlotEngine:
 		return kind == KindEngine
 	case SlotWeapon:
-		return kind == KindWeapon
+		return kind == KindWeapon || kind == KindBlight
 	case SlotCargo:
 		return kind == KindCargo
 	case SlotColony:

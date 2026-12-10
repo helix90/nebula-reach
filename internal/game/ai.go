@@ -60,7 +60,7 @@ func init() {
 }
 
 var aiKindPriority = map[string]float64{KindWeapon: 3, KindArmor: 2.5, KindShield: 2, KindEngine: 1.8,
-	KindComputer: 1.2, KindScanner: 0.8, KindCargo: 0.3, KindColony: 1.2, KindFuel: 0.1, KindGenetics: 2.2}
+	KindComputer: 1.2, KindScanner: 0.8, KindCargo: 0.3, KindColony: 1.2, KindFuel: 0.1, KindGenetics: 2.2, KindBlight: 0.8}
 
 // aiProject picks a branch technology to develop when nothing is underway.
 func (g *Game) aiProject(p *Player) {
@@ -152,6 +152,17 @@ func (g *Game) aiDesigns(p *Player) {
 	}
 	slots := make([]string, len(hull.Slots))
 	gen := 0
+	// Aggressive styles give up one armor slot for a bio-weapon, so the
+	// worlds they besiege wither.
+	blight, generals := "", 0
+	for _, s := range hull.Slots {
+		if s == SlotGeneral {
+			generals++
+		}
+	}
+	if id := aiPersonaFor(p).ID; (id == "warlord" || id == "raider") && generals >= 2 {
+		blight = g.bestComponent(p, KindBlight, func(a, b *Component) bool { return a.Blight > b.Blight })
+	}
 	for i, s := range hull.Slots {
 		switch s {
 		case SlotEngine:
@@ -159,7 +170,9 @@ func (g *Game) aiDesigns(p *Player) {
 		case SlotWeapon:
 			slots[i] = weapon
 		case SlotGeneral:
-			if gen%2 == 1 && shield != "" {
+			if blight != "" && gen == generals-1 {
+				slots[i] = blight
+			} else if gen%2 == 1 && shield != "" {
 				slots[i] = shield
 			} else {
 				slots[i] = armor
@@ -383,6 +396,11 @@ func (g *Game) aiProduction(p *Player) {
 			}
 		case g.Turn > per.DefenseTurn && !hasKind[ItemAutoDefenses] && (pl.Pop > 15000 || per.Defender && pl.Pop > 6000):
 			q = append(q, QueueItem{Kind: ItemAutoDefenses, Count: per.DefenseRate})
+		}
+		// Repair a blighted or failing world by terraforming it back.
+		if !hasKind[ItemTerraform] && g.terraformAxis(pl, p) >= 0 &&
+			(pl.Blighted > 0 && g.Turn-pl.Blighted < 10 || pl.HabWatch != nil && pl.HabWatch.Strain != "") {
+			pl.Queue = append([]QueueItem{{Kind: ItemTerraform, Count: 5}}, pl.Queue...)
 		}
 		res := g.PlanetResources(pl)
 		if shipsQueued == 0 && res >= 25 {

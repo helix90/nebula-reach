@@ -131,6 +131,8 @@ type Planet struct {
 	// HabWatch remembers the owner's habitability here and any warning
 	// already given, so a colony in trouble is reported once.
 	HabWatch *HabWatch `json:"habWatch,omitempty"`
+	// Blighted is the last turn bio-weapons struck this world.
+	Blighted int `json:"blighted,omitempty"`
 }
 
 // HabWatch is a colony's last seen habitability and strain: "" (fine),
@@ -228,6 +230,7 @@ type DesignStats struct {
 	Tanker    bool    `json:"tanker"`    // can refuel other fleets
 	Mining    int     `json:"mining"`    // kT per mineral per turn at 100% concentration
 	Station   bool    `json:"station"`   // can deploy as a mining station
+	Blight    int     `json:"blight"`    // bio-weapon environment points per turn
 }
 
 func (d *Design) Stats() DesignStats {
@@ -305,6 +308,8 @@ func (d *Design) Stats() DesignStats {
 		case KindColony:
 			s.Cargo += c.Cargo
 			s.CanColonize = true
+		case KindBlight:
+			s.Blight += c.Blight
 		}
 	}
 	s.IdealWarp, s.MaxWarp = minIdeal, minMax
@@ -593,6 +598,7 @@ type FleetStats struct {
 	Tanker   bool        `json:"tanker"`  // has ships that can refuel other fleets
 	Mining   int         `json:"mining"`  // mining rate (kT per mineral per turn at 100%)
 	Station  bool        `json:"station"` // carries a station kit
+	Blight   int         `json:"blight"`
 }
 
 func (g *Game) FleetStats(f *Fleet) FleetStats {
@@ -611,6 +617,7 @@ func (g *Game) FleetStats(f *Fleet) FleetStats {
 		fs.Mass += ds.Mass * s.Count
 		fs.FuelCap += ds.Fuel * s.Count
 		fs.Mining += ds.Mining * s.Count
+		fs.Blight += ds.Blight * s.Count
 		fs.Station = fs.Station || ds.Station
 		fs.Tanker = fs.Tanker || ds.Tanker
 		fs.CargoCap += ds.Cargo * s.Count

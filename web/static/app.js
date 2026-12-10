@@ -952,6 +952,7 @@ class GameUI {
       <tr><td>Cargo</td><td>${f.cargo.colonists} kT colonists (${fmt(f.cargo.colonists * 100)}), ${f.cargo.minerals.map((m, i) => `${m} ${catalog.minerals[i]}`).join(', ')} — ${f.cargo.colonists + f.cargo.minerals.reduce((a, b) => a + b, 0)}/${st.cargoCap} kT</td></tr>
       <tr><td>Combat</td><td>${st.damage} damage${st.range ? `, range ${st.range}` : ''} · ${fmt(st.armor)} armor · ${st.shield} shields · battle speed ${st.speed}</td></tr>
       <tr><td>Scanner</td><td>${st.scan} ly${st.canColonize ? ' · can colonize' : ''}</td></tr>
+      ${st.blight ? `<tr><td>Bio-weapons</td><td><span class="bad">☣ Blight ${st.blight} a turn</span><div class="muted" style="font-size:12px">Park over an enemy colony: each turn its environment moves ${st.blight} point${st.blight === 1 ? '' : 's'} away from its owner's ideal (half while it has planetary defenses). The owner can terraform it back.</div></td></tr>` : ''}
       ${st.station ? '<tr><td>Station kit</td><td><span class="good">🛰 Can deploy a mining station</span><div class="muted" style="font-size:12px">Give a waypoint at an asteroid, unclaimed world or our own planet the Build station task. One ship is used up.</div></td></tr>' : ''}
       ${st.mining ? `<tr><td>Mining</td><td>${st.mining} kT per mineral per turn at 100% concentration
         ${f.mining ? (() => {
@@ -1161,7 +1162,7 @@ class GameUI {
   // Tech tree groups: [title, component kinds].
   static get TREE_GROUPS() {
     return [['Weapons', ['weapon']], ['Armor', ['armor']], ['Shields', ['shield']], ['Engines', ['engine']],
-      ['Electronics', ['scanner', 'computer']], ['Biotech', ['colony', 'genetics']], ['Utility', ['cargo', 'fuel', 'mining', 'station']]];
+      ['Electronics', ['scanner', 'computer']], ['Biotech', ['colony', 'genetics', 'blight']], ['Utility', ['cargo', 'fuel', 'mining', 'station']]];
   }
 
   // readyList shows every technology that can be researched right now.
@@ -1300,7 +1301,7 @@ class GameUI {
     let h = `<h3>Ship designs <span class="muted" style="font-size:12px;font-weight:400">${me.designs.length}</span></h3>
       <table class="grid designs-list"><tr><th>Name</th><th>Stats</th><th></th></tr>
       ${designs.map((x) => `<tr><td><b>${esc(x.name)}</b><div class="muted" style="font-size:11px">${esc(hullById(x.hull).name)}</div></td>
-      <td class="muted" style="font-size:12px">W${x.stats.idealWarp}/${x.stats.maxWarp} · ${x.stats.damage} dmg${x.stats.range ? ' @' + x.stats.range : ''} · spd ${x.stats.speed} · ${x.stats.armor}+${x.stats.shield} hp${x.stats.engines ? (x.stats.ramscoop ? ' · ramscoop' : ` · ${x.stats.fuelRange} ly range`) : ''}${x.stats.tanker ? ` · tanker ${x.stats.fuel} mg` : ''}${x.stats.mining ? ` · ⛏ ${x.stats.mining}` : ''}${x.stats.station ? ' · 🛰 station kit' : ''}${x.stats.cargo ? ' · ' + x.stats.cargo + ' kT' : ''}${x.stats.canColonize ? ' · colony' : ''}<br>${costStr(x.stats.cost)}</td>
+      <td class="muted" style="font-size:12px">W${x.stats.idealWarp}/${x.stats.maxWarp} · ${x.stats.damage} dmg${x.stats.range ? ' @' + x.stats.range : ''} · spd ${x.stats.speed} · ${x.stats.armor}+${x.stats.shield} hp${x.stats.engines ? (x.stats.ramscoop ? ' · ramscoop' : ` · ${x.stats.fuelRange} ly range`) : ''}${x.stats.tanker ? ` · tanker ${x.stats.fuel} mg` : ''}${x.stats.mining ? ` · ⛏ ${x.stats.mining}` : ''}${x.stats.blight ? ` · ☣ blight ${x.stats.blight}` : ''}${x.stats.station ? ' · 🛰 station kit' : ''}${x.stats.cargo ? ' · ' + x.stats.cargo + ' kT' : ''}${x.stats.canColonize ? ' · colony' : ''}<br>${costStr(x.stats.cost)}</td>
       <td style="white-space:nowrap">${this.canUpgrade(x) ? `<button class="small primary" data-upgrade-design="${x.id}" title="Copy into the designer with the best parts you now have">Upgrade</button> ` : ''}<button class="small" data-copy="${x.id}" title="Copy into designer">Copy</button> <button class="small danger" data-del="${x.id}" title="Delete design">✕</button></td></tr>`).join('')}</table>
       ${me.designs.length > 8 ? `<button class="small" id="d-all">${showAll ? 'Show recent only' : `Show all ${me.designs.length} designs`}</button>` : ''}`;
 
@@ -1494,7 +1495,7 @@ class GameUI {
       const speedWhy = sp ? ` <span title="Battle speed = 0.5 + efficient warp ÷ 4 + thruster bonus − mass ÷ engines ÷ 250, rounded to 0.25 (0.75 to 5)">(${(0.5 + sp.warp / 4).toFixed(2)} from warp ${sp.warp}${sp.bonus ? ` + ${sp.bonus.toFixed(2)} thrusters` : ''} − ${sp.penalty.toFixed(2)} for ${s.mass} kT on ${sp.engines} engine${sp.engines === 1 ? '' : 's'})</span>` : '';
       el.innerHTML = `Warp ${s.idealWarp || '-'} efficient / ${s.maxWarp || '-'} max · Mass ${s.mass} kT (hull ${hull.mass} + parts ${partsMass})<br>
         ${!s.engines ? 'No engines' : s.ramscoop ? '<span class="good">Ramscoop: burns no fuel, unlimited range</span>' : `Fuel ${s.fuel} mg · burns ${s.fuelPerLY} mg/ly at warp ${s.idealWarp} (${s.fuelEff}% engine burn) · range ${s.fuelRange} ly`}${s.tanker ? ` · <span class="good">Tanker: can refuel other fleets (${s.fuel} mg)</span>` : ''}<br>
-        Damage ${s.damage}${s.range ? ` (range ${s.minRange === s.range ? s.range : s.minRange + '–' + s.range})` : ''} · Battle speed <b>${s.speed}</b>${speedWhy} · Armor ${s.armor} · Shields ${s.shield}${s.regen ? ` (+${s.regen}/round)` : ''}${s.targeting ? ` · Targeting +${s.targeting}%` : ''} · Cargo ${s.cargo} kT${s.mining ? ` · <span class="good">Mining ${s.mining} kT/mineral/turn</span>` : ''}${s.station ? ` · <span class="good">Deploys as a station mining ${s.mining * 2} kT/mineral/turn with ${300 + s.cargo * 2} kT storage</span>` : ''} · Scanner ${s.scan} ly${s.canColonize ? ' · Colonizer' : ''}<br>
+        Damage ${s.damage}${s.range ? ` (range ${s.minRange === s.range ? s.range : s.minRange + '–' + s.range})` : ''} · Battle speed <b>${s.speed}</b>${speedWhy} · Armor ${s.armor} · Shields ${s.shield}${s.regen ? ` (+${s.regen}/round)` : ''}${s.targeting ? ` · Targeting +${s.targeting}%` : ''} · Cargo ${s.cargo} kT${s.blight ? ` · <span class="bad">Bio-weapons: blight ${s.blight}/turn</span>` : ''}${s.mining ? ` · <span class="good">Mining ${s.mining} kT/mineral/turn</span>` : ''}${s.station ? ` · <span class="good">Deploys as a station mining ${s.mining * 2} kT/mineral/turn with ${300 + s.cargo * 2} kT storage</span>` : ''} · Scanner ${s.scan} ly${s.canColonize ? ' · Colonizer' : ''}<br>
         Cost: ${costStr(s.cost)}${r.error ? `<div class="error">${esc(r.error)}</div>` : ''}`;
     } catch { /* ignore */ }
   }
@@ -1571,7 +1572,7 @@ class GameUI {
 function slotAccepts(slot, kind) {
   switch (slot) {
     case 'engine': return kind === 'engine';
-    case 'weapon': return kind === 'weapon';
+    case 'weapon': return kind === 'weapon' || kind === 'blight';
     case 'cargo': return kind === 'cargo';
     case 'colony': return kind === 'colony' || kind === 'cargo';
     case 'general': return kind !== 'engine' && kind !== 'genetics';
@@ -1601,6 +1602,7 @@ function compSummary(c) {
     case 'mining': return `(mines ${c.mining} kT/turn)`;
     case 'station': return `(deploys a mining station, ${c.mining} kT/turn drill)`;
     case 'colony': return `(colonize, ${c.cargo} kT colonists${c.prefab ? `, lands ${c.prefab} factories + ${c.prefab} mines` : ''}${c.terraform ? `, terraforms ${c.terraform} toward ideal` : ''})`;
+    case 'blight': return `(bio-weapon: pushes an enemy world ${c.blight} point${c.blight === 1 ? '' : 's'} a turn away from its owner's ideal, half past defenses)`;
     case 'genetics': return `(empire-wide: ${[c.growthPct ? `+${c.growthPct}% population growth` : '', c.tolBonus ? `±${c.tolBonus} habitable range` : ''].filter(Boolean).join(', ')})`;
   }
   return '';
@@ -1615,8 +1617,8 @@ const STATION_DRILLS = ['Basic', 'Strip Miner', 'Deep Core', 'Gravitic'];
 // ---- ship designer data ----
 const SLOT_ORDER = ['engine', 'weapon', 'general', 'cargo', 'colony'];
 const SLOT_NAMES = { engine: 'Engine', weapon: 'Weapon', general: 'General', cargo: 'Cargo', colony: 'Colony' };
-const KIND_ORDER = ['engine', 'weapon', 'armor', 'shield', 'computer', 'scanner', 'fuel', 'cargo', 'colony', 'mining', 'station'];
-const KIND_NAMES = { engine: 'Engines', weapon: 'Weapons', armor: 'Armor', shield: 'Shields', computer: 'Computers', scanner: 'Scanners',
+const KIND_ORDER = ['engine', 'weapon', 'blight', 'armor', 'shield', 'computer', 'scanner', 'fuel', 'cargo', 'colony', 'mining', 'station'];
+const KIND_NAMES = { engine: 'Engines', weapon: 'Weapons', blight: 'Bio-weapons', armor: 'Armor', shield: 'Shields', computer: 'Computers', scanner: 'Scanners',
   fuel: 'Fuel', cargo: 'Cargo', colony: 'Colony', mining: 'Mining', station: 'Station' };
 
 // partScore ranks parts of one kind, best first.
@@ -1631,6 +1633,7 @@ function partScore(c) {
     case 'fuel': return c.fuel || 0;
     case 'cargo': case 'colony': return c.cargo || 0;
     case 'mining': case 'station': return c.mining || 0;
+    case 'blight': return c.blight || 0;
   }
   return 0;
 }

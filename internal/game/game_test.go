@@ -1465,3 +1465,80 @@ func TestHabitabilityWarnings(t *testing.T) {
 		t.Fatal("abandoned colony kept its watch")
 	}
 }
+
+func TestBioWeapons(t *testing.T) {
+	g := newTestGame(t, 2, 0, "tiny")
+	a, b := g.Players[0], g.Players[1]
+	a.Tech[FieldBiotech] = 13
+	a.Unlocked["mycoblight"], a.Unlocked["geneplague"] = true, true
+	// Bio-weapons fit weapon and general slots.
+	if err := g.ValidateDesign(a, &Design{Name: "Plaguer", Hull: "corvette", Slots: []string{"ion", "geneplague", "spores", "spores"}}); err != nil {
+		t.Fatal(err)
+	}
+	d := a.addDesign("Plaguer", "corvette", "ion", "geneplague", "spores", "spores")
+	if got := d.Stats().Blight; got != 6 {
+		t.Fatalf("design blight = %d, want 6", got)
+	}
+	var home *Planet
+	for _, pl := range g.Planets {
+		if pl.Owner == b.ID && pl.Homeworld {
+			home = pl
+		}
+	}
+	home.Env = b.Race.Ideal
+	home.Defenses = 0
+	f := g.newFleet(a.ID, "Blight", home.X, home.Y)
+	f.Stacks = []Stack{{d.ID, 2}}
+	a.Messages, b.Messages = nil, nil
+	before := b.Habitability(home.Env)
+	g.blightPlanets()
+	moved := 0
+	for i := range home.Env {
+		moved += abs(home.Env[i] - b.Race.Ideal[i])
+	}
+	if moved != 12 {
+		t.Fatalf("blight moved env %d points, want 12", moved)
+	}
+	if after := b.Habitability(home.Env); after >= before {
+		t.Fatalf("habitability %d -> %d, want a drop", before, after)
+	}
+	if len(a.Messages) != 1 || len(b.Messages) != 1 || !strings.Contains(b.Messages[0], "bio-weapons") {
+		t.Fatalf("messages: %v / %v", a.Messages, b.Messages)
+	}
+	// Planetary defenses halve it.
+	home.Env, home.Defenses = b.Race.Ideal, 10
+	g.blightPlanets()
+	moved = 0
+	for i := range home.Env {
+		moved += abs(home.Env[i] - b.Race.Ideal[i])
+	}
+	if moved != 6 {
+		t.Fatalf("blight past defenses moved %d points, want 6", moved)
+	}
+	// Terraforming repairs it, and the AI queues it after an attack.
+	if g.terraformAxis(home, b) < 0 {
+		t.Fatal("blighted world has nothing to terraform")
+	}
+	b.IsAI = true
+	home.Queue = nil
+	g.aiProduction(b)
+	if findQueue(home, ItemTerraform) == nil {
+		t.Fatal("AI did not queue terraforming on a blighted world")
+	}	// A warlord AI fits one in its warships; a balanced one doesn't.
+	hasBlight := func(p *Player) bool {
+		for _, id := range p.designByName("AI Warship").Slots {
+			if c := ComponentByID(id); c != nil && c.Kind == KindBlight {
+				return true
+			}
+		}
+		return false
+	}
+	for _, style := range []string{"warlord", "balanced"} {
+		b.AIStyle = style
+		b.Tech[FieldBiotech], b.Tech[FieldConstruction] = 9, 7
+		g.aiDesigns(b)
+		if hasBlight(b) != (style == "warlord") {
+			t.Fatalf("%s warship slots %v", style, b.designByName("AI Warship").Slots)
+		}
+	}
+}

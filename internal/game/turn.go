@@ -44,6 +44,7 @@ func (g *Game) GenerateTurn() {
 	g.moveFleets()
 	g.resolveCombat(rng)
 	g.bombPlanets()
+	g.blightPlanets()
 	g.attackStations()
 	g.arrivalTasks()
 	g.mining()
@@ -388,6 +389,77 @@ func (g *Game) bombPlanets() {
 	}
 }
 
+// blightPlanets lets fleets with bio-weapons over an enemy colony push its
+// environment away from the owner's ideal. Planetary defenses halve it.
+// Terraforming undoes it one point at a time.
+func (g *Game) blightPlanets() {
+	for _, pl := range g.Planets {
+		victim := g.Player(pl.Owner)
+		if victim == nil {
+			continue
+		}
+		points := map[int]int{}
+		carriers := map[int][]*Fleet{}
+		for _, f := range g.Fleets {
+			if f.Owner != pl.Owner && dist(f.X, f.Y, pl.X, pl.Y) < 0.01 {
+				if b := g.FleetStats(f).Blight; b > 0 {
+					points[f.Owner] += b
+					carriers[f.Owner] = append(carriers[f.Owner], f)
+				}
+			}
+		}
+		for _, att := range sortedKeys(points) {
+			n := points[att]
+			if pl.Defenses > 0 {
+				n /= 2
+			}
+			before := victim.Habitability(pl.Env)
+			moved := 0
+			for ; moved < n; moved++ {
+				if !blightStep(pl, victim) {
+					break
+				}
+			}
+			if moved == 0 {
+				continue
+			}
+			after := victim.Habitability(pl.Env)
+			pl.Blighted = g.Turn
+			a := g.Players[att]
+			a.Message(fmt.Sprintf("Our bio-weapons blighted %s: habitability for %s fell from %d%% to %d%%.", pl.Name, victim.Name, before, after))
+			victim.Message(fmt.Sprintf("⚠ %s was struck by bio-weapons from %s: habitability fell from %d%% to %d%%. Terraforming can repair it.", pl.Name, g.fleetLabels(carriers[att], victim.ID), before, after))
+		}
+	}
+}
+
+// blightStep moves a world one point away from the owner's ideal on the
+// axis that hurts most: the one already furthest out (relative to the
+// race's tolerance) that still has room to move. It reports false when
+// every axis is at its limit.
+func blightStep(pl *Planet, owner *Player) bool {
+	tols := owner.EffectiveTolerance()
+	best, bestScore, dir := -1, -1.0, 0
+	for i := 0; i < NumEnv; i++ {
+		ideal, v := owner.Race.Ideal[i], pl.Env[i]
+		d := 1
+		if v < ideal || (v == ideal && ideal > 50) {
+			d = -1
+		}
+		if v+d < 0 || v+d > 100 {
+			continue
+		}
+		score := math.Abs(float64(v-ideal)) / float64(max(1, tols[i]))
+		if score > bestScore {
+			best, bestScore, dir = i, score, d
+		}
+	}
+	if best < 0 {
+		return false
+	}
+	pl.Env[best] += dir
+	return true
+}
+
 func (g *Game) abandon(pl *Planet) {
 	pl.Owner = -1
 	pl.Pop = 0
@@ -395,6 +467,7 @@ func (g *Game) abandon(pl *Planet) {
 	pl.Queue = nil
 	pl.Homeworld = false
 	pl.HabWatch = nil
+	pl.Blighted = 0
 }
 
 // ---- Production, mining and research ----
@@ -1301,4 +1374,14 @@ func (g *Game) reportSightings() {
 		}
 		p.Sighted = now
 	}
+}
+
+// sortedKeys returns a map's int keys in order, for deterministic turns.
+func sortedKeys(m map[int]int) []int {
+	keys := make([]int, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Ints(keys)
+	return keys
 }
