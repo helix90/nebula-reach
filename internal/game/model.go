@@ -230,6 +230,7 @@ type DesignStats struct {
 	Tanker    bool    `json:"tanker"`    // can refuel other fleets
 	Mining    int     `json:"mining"`    // kT per mineral per turn at 100% concentration
 	Station   bool    `json:"station"`   // can deploy as a mining station
+	Dock      bool    `json:"dock"`      // can deploy an orbital dock
 	Blight    int     `json:"blight"`    // bio-weapon environment points per turn
 }
 
@@ -304,7 +305,8 @@ func (d *Design) Stats() DesignStats {
 			s.Mining += c.Mining
 		case KindStation:
 			s.Mining += c.Mining
-			s.Station = true
+			s.Station = s.Station || !c.Dock
+			s.Dock = s.Dock || c.Dock
 		case KindColony:
 			s.Cargo += c.Cargo
 			s.CanColonize = true
@@ -598,6 +600,7 @@ type FleetStats struct {
 	Tanker   bool        `json:"tanker"`  // has ships that can refuel other fleets
 	Mining   int         `json:"mining"`  // mining rate (kT per mineral per turn at 100%)
 	Station  bool        `json:"station"` // carries a station kit
+	Dock     bool        `json:"dock"`    // carries an orbital dock kit
 	Blight   int         `json:"blight"`
 }
 
@@ -619,6 +622,7 @@ func (g *Game) FleetStats(f *Fleet) FleetStats {
 		fs.Mining += ds.Mining * s.Count
 		fs.Blight += ds.Blight * s.Count
 		fs.Station = fs.Station || ds.Station
+		fs.Dock = fs.Dock || ds.Dock
 		fs.Tanker = fs.Tanker || ds.Tanker
 		fs.CargoCap += ds.Cargo * s.Count
 		fs.Damage += ds.Damage * s.Count
@@ -793,6 +797,9 @@ type Station struct {
 	Scan     int      `json:"scan"`
 	Built    int      `json:"built"`
 	// Upgrades installed, and the one being installed.
+	// An orbital dock refuels our fleets and builds ships from its storage.
+	Dock         bool            `json:"dock,omitempty"`
+	Queue        []QueueItem     `json:"queue,omitempty"`
 	DrillTier    int             `json:"drillTier,omitempty"`
 	StorageLevel int             `json:"storageLevel,omitempty"`
 	Upgrade      *StationUpgrade `json:"upgrade,omitempty"`

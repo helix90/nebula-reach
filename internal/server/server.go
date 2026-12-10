@@ -68,6 +68,13 @@ func (s *Server) routes() {
 		}
 		return c.g.SetQueue(c.p, c.intParam("pid"), b.Items)
 	}))
+	m.HandleFunc("PUT /api/games/{id}/stations/{sid}/queue", s.player(false, func(c *ctx) error {
+		var b struct{ Items []game.QueueItem }
+		if err := c.decode(&b); err != nil {
+			return err
+		}
+		return c.g.SetDockQueue(c.p, c.intParam("sid"), b.Items)
+	}))
 	m.HandleFunc("POST /api/games/{id}/designs/preview", s.player(false, func(c *ctx) error {
 		var d game.Design
 		if err := c.decode(&d); err != nil {

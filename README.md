@@ -160,6 +160,19 @@ JavaScript client, and it runs on Fly.io.
   - The Empire tab lists your stations with their fittings.
   - The AI deploys stations at rich sites, sends its miners to collect from them, and
     upgrades them when it can afford to.
+- **Orbital docks.** The Orbital Dock Kit (Construction 5, researched from the Mining
+  Station Kit) deploys a dock with the **Build station** task, or adds one to your
+  mining station at that body, so one station can both mine and dock. Docks show as a
+  diamond on the map. A dock:
+  - refuels your fleets there each turn, just like your own worlds;
+  - builds ships from its own **Dock queue** (ships only), paying up to 40 resources a
+    turn out of your research budget and minerals from its storage. Unload minerals
+    there to fill it, or give it a drill refit so it mines its own. At your own world it
+    uses the planet's surface instead. New ships start at the dock with full tanks;
+  - has 500 armor (300 more when added to a station) and a 30 ly scanner, and shuts
+    down while an armed enemy fleet is in orbit or another empire holds the world.
+
+  The AI doesn't build docks yet.
 - **Ramscoops.** A separate engine line at Propulsion 1, 4, 7, 11 and 16 burns no
   fuel at all, but each is one warp slower than the fueled drive of its tier. Ramscoop
   escorts add nothing to their fleet's fuel bill.

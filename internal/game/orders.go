@@ -41,6 +41,51 @@ func (g *Game) SetResearch(p *Player, field, pct int, project string) error {
 	return nil
 }
 
+// SetDockQueue replaces the ship queue at one of the player's orbital docks.
+// Docks build ships only.
+func (g *Game) SetDockQueue(p *Player, stationID int, items []QueueItem) error {
+	if err := g.checkActive(p); err != nil {
+		return err
+	}
+	var s *Station
+	for _, st := range g.Stations {
+		if st.ID == stationID {
+			s = st
+		}
+	}
+	if s == nil || s.Owner != p.ID || !s.Dock {
+		return errors.New("not your dock")
+	}
+	if len(items) > 50 {
+		return errors.New("queue too long")
+	}
+	old := s.Queue
+	out := make([]QueueItem, 0, len(items))
+	for _, it := range items {
+		if it.Count < 1 {
+			continue
+		}
+		if it.Kind != ItemShip {
+			return errors.New("docks build ships only")
+		}
+		if _, ok := ItemCost(p, it); !ok {
+			return errors.New("unknown design")
+		}
+		it.Count = min(it.Count, 999)
+		it.ResPaid, it.MinPaid = 0, Minerals{}
+		for i := range old {
+			if old[i].DesignID == it.DesignID && (old[i].ResPaid > 0 || old[i].MinPaid.Total() > 0) {
+				it.ResPaid, it.MinPaid = old[i].ResPaid, old[i].MinPaid
+				old[i].ResPaid, old[i].MinPaid = 0, Minerals{}
+				break
+			}
+		}
+		out = append(out, it)
+	}
+	s.Queue = out
+	return nil
+}
+
 func (g *Game) SetQueue(p *Player, planetID int, items []QueueItem) error {
 	if err := g.checkActive(p); err != nil {
 		return err

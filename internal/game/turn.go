@@ -125,7 +125,7 @@ func (g *Game) moveFleets() {
 
 func (g *Game) refuel() {
 	for _, f := range g.Fleets {
-		if pl := g.PlanetAt(f.X, f.Y); pl != nil && pl.Owner == f.Owner {
+		if pl := g.PlanetAt(f.X, f.Y); pl != nil && (pl.Owner == f.Owner || g.dockServes(pl, f.Owner)) {
 			f.Fuel = float64(g.FleetStats(f).FuelCap)
 		}
 		if cap := float64(g.FleetStats(f).FuelCap); f.Fuel > cap {
@@ -239,6 +239,19 @@ func (g *Game) arrivalTasks() {
 				}
 				f.Cargo = Cargo{}
 			} else if pl.Owner < 0 {
+				if s := g.StationAt(pl.ID); s != nil && s.Owner == f.Owner && s.Dock {
+					// Into the dock's storage, as far as it holds.
+					space := max(0, s.Cap-s.Stock.Total())
+					for i := range f.Cargo.Minerals {
+						n := min(space, f.Cargo.Minerals[i])
+						s.Stock[i] += n
+						f.Cargo.Minerals[i] -= n
+						space -= n
+					}
+					if !f.Repeat {
+						owner.Message(fmt.Sprintf("%s unloaded minerals into %s.", f.Name, s.Name))
+					}
+				}
 				pl.Surface = pl.Surface.Add(f.Cargo.Minerals)
 				f.Cargo.Minerals = Minerals{}
 				if f.Cargo.Colonists > 0 {
@@ -496,11 +509,58 @@ func (g *Game) production() {
 		leftover := g.buildQueue(pl, owner, avail)
 		resources[owner.ID] += research + leftover
 	}
+	g.dockProduction(resources)
 	for _, p := range g.Players {
 		if p.Eliminated {
 			continue
 		}
 		g.research(p, resources[p.ID])
+	}
+}
+
+// DockRate is the most resources an orbital dock spends per turn. They come
+// out of the owner's research budget.
+const DockRate = 40
+
+// dockServes reports whether an orbital dock at pl works for player id: the
+// dock is theirs, nobody else holds the world, and no armed enemy fleet is
+// there.
+func (g *Game) dockServes(pl *Planet, id int) bool {
+	s := g.StationAt(pl.ID)
+	if s == nil || !s.Dock || s.Owner != id || (pl.Owner >= 0 && pl.Owner != id) {
+		return false
+	}
+	for _, f := range g.Fleets {
+		if f.Owner != id && dist(f.X, f.Y, pl.X, pl.Y) < 0.01 && g.FleetStats(f).Damage > 0 {
+			return false
+		}
+	}
+	return true
+}
+
+// dockProduction builds the ships queued at orbital docks. Each dock pays
+// up to DockRate resources from its owner's research budget, and minerals
+// from its storage (or from the surface when it orbits the owner's world).
+func (g *Game) dockProduction(budget []int) {
+	for _, s := range g.Stations {
+		pl, owner := g.Planet(s.PlanetID), g.Player(s.Owner)
+		if !s.Dock || len(s.Queue) == 0 || pl == nil || owner == nil || owner.Eliminated || !g.dockServes(pl, s.Owner) {
+			continue
+		}
+		avail := min(DockRate, budget[owner.ID])
+		yard := &Planet{ID: pl.ID, Name: s.Name, X: pl.X, Y: pl.Y, Owner: s.Owner, Surface: s.Stock, Queue: s.Queue}
+		ownWorld := pl.Owner == s.Owner
+		if ownWorld {
+			yard.Surface = pl.Surface
+		}
+		left := g.buildQueue(yard, owner, avail)
+		budget[owner.ID] -= avail - left
+		s.Queue = yard.Queue
+		if ownWorld {
+			pl.Surface = yard.Surface
+		} else {
+			s.Stock = yard.Surface
+		}
 	}
 }
 
@@ -1125,6 +1185,37 @@ func (g *Game) buildStation(f *Fleet, pl *Planet) {
 	}
 	if pl.Owner >= 0 && pl.Owner != f.Owner {
 		owner.Message(fmt.Sprintf("%s cannot build a station at %s: another empire holds it.", f.Name, pl.Name))
+		return
+	}
+	// A dock kit adds a dock to our station here, or deploys a new one.
+	for i, st := range f.Stacks {
+		d := owner.Design(st.DesignID)
+		if d == nil || st.Count <= 0 || !d.Stats().Dock {
+			continue
+		}
+		s := g.StationAt(pl.ID)
+		switch {
+		case s != nil && s.Owner != f.Owner:
+			owner.Message(fmt.Sprintf("%s cannot build at %s: %s already orbits there.", f.Name, pl.Name, s.Name))
+			return
+		case s != nil && s.Dock:
+			continue // already docked here; try a mining kit instead
+		case s != nil:
+			s.Dock = true
+			s.MaxArmor += 300
+			s.Armor += 300
+			owner.Message(fmt.Sprintf("An orbital dock has been added to %s. It refuels our fleets and can build ships.", s.Name))
+		default:
+			ds := d.Stats()
+			g.NextStationID++
+			s = &Station{ID: g.NextStationID, Owner: f.Owner, Name: pl.Name + " Dock", PlanetID: pl.ID, Dock: true,
+				Cap: 300 + ds.Cargo*2, Armor: 500 + ds.Armor, Scan: max(30, ds.Scan), Built: g.Turn}
+			s.MaxArmor = s.Armor
+			g.Stations = append(g.Stations, s)
+			owner.Message(fmt.Sprintf("%s is operational. It refuels our fleets and can build ships.", s.Name))
+		}
+		f.Stacks[i].Count--
+		f.removeEmptyStacks()
 		return
 	}
 	if s := g.StationAt(pl.ID); s != nil {

@@ -657,7 +657,7 @@ class GameUI {
       }
     }
 
-    // Mining stations.
+    // Stations: a square for mining, a diamond for an orbital dock.
     for (const st of v.stations || []) {
       const [x, y] = this.toScreen(st.x, st.y);
       if (x < -50 || y < -50 || x > W + 50 || y > H + 50) continue;
@@ -666,7 +666,12 @@ class GameUI {
       ctx.beginPath(); ctx.arc(x, y, 11, 0, Math.PI * 2); ctx.stroke();
       ctx.globalAlpha = 1;
       ctx.fillStyle = col; ctx.strokeStyle = '#000';
-      ctx.fillRect(x + 6, y - 11, 6, 6); ctx.strokeRect(x + 6, y - 11, 6, 6);
+      if (st.mining || !st.dock) { ctx.fillRect(x + 6, y - 11, 6, 6); ctx.strokeRect(x + 6, y - 11, 6, 6); }
+      if (st.dock) {
+        // Orbital dock: a diamond on the other side.
+        ctx.beginPath(); ctx.moveTo(x - 9, y - 14); ctx.lineTo(x - 5, y - 10); ctx.lineTo(x - 9, y - 6); ctx.lineTo(x - 13, y - 10); ctx.closePath();
+        ctx.fill(); ctx.stroke();
+      }
     }
 
     // Fleets: one marker per empire per spot, with a count when several
@@ -815,10 +820,15 @@ class GameUI {
     const station = (v.stations || []).find((st) => st.planetId === p.id);
     if (station) {
       const so = v.players[station.owner];
-      h += `<h4>Mining station</h4><table class="kv">
+      const kind = station.dock ? (station.mining ? 'Mining station & orbital dock' : 'Orbital dock') : 'Mining station';
+      h += `<h4>${kind}</h4><table class="kv">
         <tr><td>Station</td><td>${esc(station.name)} <span style="color:${so.color}">(${esc(so.name)})</span></td></tr>
         <tr><td>Armor</td><td>${station.armor} / ${station.maxArmor}<div class="bar"><div style="width:${100 * station.armor / Math.max(1, station.maxArmor)}%"></div></div></td></tr>`;
-      if (station.own) {
+      if (station.own && station.dock) {
+        h += `<tr><td>Dock</td><td>${station.working ? '<span class="good">⚓ Working: refuels our fleets here and builds ships</span>' : '<span class="bad">Shut down: an armed enemy fleet is here, or another empire holds this world</span>'}
+          <div class="muted" style="font-size:12px">Builds with up to ${station.dockRate} resources a turn taken from our research budget, and minerals from ${own ? "this world's surface" : 'its storage (unload minerals here to fill it)'}.</div></td></tr>`;
+      }
+      if (station.own && (station.mining || !station.dock)) {
         const active = station.yield.some((x) => x > 0);
         h += `<tr><td>Output</td><td>${active ? `+${station.yield.map((m, i) => `${m} ${catalog.minerals[i]}`).join(', ')} per turn` : '<span class="bad">Idle: another empire holds this world, or it is exhausted</span>'}
           <div class="muted" style="font-size:12px">${station.mining} kT per mineral per turn at 100% · scanner ${station.scan} ly</div></td></tr>
@@ -826,6 +836,9 @@ class GameUI {
             : `<tr><td>Storage</td><td>${station.stock.map((m, i) => `${m} ${catalog.minerals[i]}`).join(', ')} — ${station.stock.reduce((a, b) => a + b, 0)}/${station.cap} kT
               <div class="muted" style="font-size:12px">Send a fleet with a cargo hold here with the Mine task to collect.</div></td></tr>`}
           <tr><td>Fittings</td><td>${STATION_DRILLS[station.drillTier || 0]} drills · ${station.storageLevel || 0}/4 storage bays</td></tr>`;
+      } else if (station.own) {
+        h += `${own ? '' : `<tr><td>Storage</td><td>${station.stock.map((m, i) => `${m} ${catalog.minerals[i]}`).join(', ')} — ${station.stock.reduce((a, b) => a + b, 0)}/${station.cap} kT</td></tr>`}
+          <tr><td>Fittings</td><td>${station.storageLevel || 0}/4 storage bays · scanner ${station.scan} ly <span class="muted">(a drill refit starts mining)</span></td></tr>`;
       }
       h += `</table>`;
       if (station.own) {
@@ -839,6 +852,7 @@ class GameUI {
           : '<p class="muted">Fully upgraded.</p>';
       }
     }
+    if (station && station.own && station.dock) h += `<h4>Dock queue</h4><div id="dock-queue"></div>`;
     if (own) h += `<h4>Production queue</h4><div id="queue"></div>`;
     const here = v.fleets.filter((f) => f.planetId === p.id);
     if (here.length) {
@@ -856,6 +870,7 @@ class GameUI {
       e.stopPropagation();
       this.act('PUT', `/fleets/${b.dataset.station}/waypoints`, { waypoints: [{ x: p.x, y: p.y, planetId: p.id, warp: 1, task: 'station' }] }, 'The station will be built this turn');
     }));
+    if (station && station.own && station.dock) this.renderQueue($('#dock-queue', el), p, station);
     if (own) this.renderQueue($('#queue', el), p);
   }
 
@@ -870,6 +885,7 @@ class GameUI {
       if (canMine) out.push(`<button class="small" data-mine="${f.id}">⛏ ${st.mining > 0 ? 'Mine here' : 'Collect'}</button>`);
     }
     if (st.station && !station && (p.owner < 0 || p.owner === me)) out.push(`<button class="small" data-station="${f.id}">🛰 Build station</button>`);
+    if (st.dock && (!station || (station.own && !station.dock)) && (p.owner < 0 || p.owner === me)) out.push(`<button class="small" data-station="${f.id}">⚓ ${station ? 'Add dock' : 'Build dock'}</button>`);
     return out.join(' ');
   }
 
@@ -893,10 +909,13 @@ class GameUI {
     return catalog.installs[k];
   }
 
-  renderQueue(el, p) {
-    const q = (p.queue || []).map((it) => ({ ...it }));
-    const save = () => this.act('PUT', `/planets/${p.id}/queue`, { items: q.map(({ kind, designId, count }) => ({ kind, designId, count })) });
-    const options = [['auto_factories', 'Auto: factories'], ['auto_mines', 'Auto: mines'], ['auto_defenses', 'Auto: defenses'],
+  // renderQueue edits a planet's production queue, or with dock, the ship
+  // queue of an orbital dock there.
+  renderQueue(el, p, dock) {
+    const q = ((dock ? dock.queue : p.queue) || []).map((it) => ({ ...it }));
+    const path = dock ? `/stations/${dock.id}/queue` : `/planets/${p.id}/queue`;
+    const save = () => this.act('PUT', path, { items: q.map(({ kind, designId, count }) => ({ kind, designId, count })) });
+    const options = dock ? this.me.designs.map((d) => `<option value="ship:${d.id}">Ship: ${esc(d.name)} — ${costStr(d.stats.cost)}</option>`).join('') : [['auto_factories', 'Auto: factories'], ['auto_mines', 'Auto: mines'], ['auto_defenses', 'Auto: defenses'],
       ['factory', 'Factory'], ['mine', 'Mine'], ['defense', 'Defense'], ['terraform', 'Terraform']]
       .map(([k, n]) => `<option value="${k}">${n} — ${costStr(catalog.installs[{ auto_mines: 'mine', auto_factories: 'factory', auto_defenses: 'defense' }[k] || k])}</option>`).join('')
       + this.me.designs.map((d) => `<option value="ship:${d.id}">Ship: ${esc(d.name)} — ${costStr(d.stats.cost)}</option>`).join('');
@@ -907,9 +926,9 @@ class GameUI {
         <input type="number" min="1" max="999" value="${it.count}" data-act="count">
         <button class="small" data-act="up" title="Move up">↑</button><button class="small" data-act="down" title="Move down">↓</button>
         <button class="small danger" data-act="del" title="Remove">✕</button></div>`;
-    }).join('') : '<p class="muted">Queue is empty — unspent resources go to research.</p>')
+    }).join('') : `<p class="muted">${dock ? 'No ships queued at this dock.' : 'Queue is empty — unspent resources go to research.'}</p>`)
       + `<div class="row" style="margin-top:8px"><select id="q-add" style="flex:1">${options}</select><input id="q-n" type="number" min="1" max="999" value="1"><button id="q-btn">Add</button></div>
-      <p class="muted" style="font-size:12px">Auto items build as many as are useful each turn without blocking the queue. Leftover resources go to research.</p>`;
+      <p class="muted" style="font-size:12px">${dock ? 'Docks build ships only. New ships start here with full tanks.' : 'Auto items build as many as are useful each turn without blocking the queue. Leftover resources go to research.'}</p>`;
     $$('.queue-item', el).forEach((row) => {
       const i = +row.dataset.i;
       $('[data-act=count]', row).onchange = (e) => { q[i].count = Math.max(1, parseInt(e.target.value, 10) || 1); save(); };
@@ -953,6 +972,7 @@ class GameUI {
       <tr><td>Combat</td><td>${st.damage} damage${st.range ? `, range ${st.range}` : ''} · ${fmt(st.armor)} armor · ${st.shield} shields · battle speed ${st.speed}</td></tr>
       <tr><td>Scanner</td><td>${st.scan} ly${st.canColonize ? ' · can colonize' : ''}</td></tr>
       ${st.blight ? `<tr><td>Bio-weapons</td><td><span class="bad">☣ Blight ${st.blight} a turn</span><div class="muted" style="font-size:12px">Park over an enemy colony: each turn its environment moves ${st.blight} point${st.blight === 1 ? '' : 's'} away from its owner's ideal (half while it has planetary defenses). The owner can terraform it back.</div></td></tr>` : ''}
+      ${st.dock ? '<tr><td>Dock kit</td><td><span class="good">⚓ Can deploy an orbital dock</span><div class="muted" style="font-size:12px">Give a waypoint at an asteroid, unclaimed world or our own planet the Build station task, or add it to our mining station there. The dock refuels our fleets and builds ships. One ship is used up.</div></td></tr>' : ''}
       ${st.station ? '<tr><td>Station kit</td><td><span class="good">🛰 Can deploy a mining station</span><div class="muted" style="font-size:12px">Give a waypoint at an asteroid, unclaimed world or our own planet the Build station task. One ship is used up.</div></td></tr>' : ''}
       ${st.mining ? `<tr><td>Mining</td><td>${st.mining} kT per mineral per turn at 100% concentration
         ${f.mining ? (() => {
@@ -980,7 +1000,7 @@ class GameUI {
       }
       return `<div class="wp" data-i="${i}"><span class="grow">${i + 1}. ${name} <span class="muted">${d.toFixed(0)} ly · ~${total} turn${total === 1 ? '' : 's'}${fuelStr}</span></span>
         <select data-act="warp">${Array.from({ length: st.maxWarp }, (_, k) => k + 1).map((k) => `<option ${k === w.warp ? 'selected' : ''} value="${k}">W${k}${k === st.idealWarp ? '*' : ''}</option>`).join('')}</select>
-        <select data-act="task"><option value="">No task</option><option value="colonize" ${w.task === 'colonize' ? 'selected' : ''}>Colonize</option><option value="unload" ${w.task === 'unload' ? 'selected' : ''}>Unload / invade</option>${st.cargoCap || w.task === 'load' || w.task === 'loadcol' ? ['All minerals', ...catalog.minerals].map((m, k) => `<option value="load:${k}" ${w.task === 'load' && (w.mineral || 0) === k ? 'selected' : ''}>Load ${k ? m : 'all minerals'}</option>`).join('') + `<option value="loadcol" ${w.task === 'loadcol' ? 'selected' : ''}>Load colonists</option>` : ''}${st.mining || st.cargoCap || w.task === 'mine' ? `<option value="mine" ${w.task === 'mine' ? 'selected' : ''}>Mine / collect</option>` : ''}${st.station || w.task === 'station' ? `<option value="station" ${w.task === 'station' ? 'selected' : ''}>Build station</option>` : ''}</select>
+        <select data-act="task"><option value="">No task</option><option value="colonize" ${w.task === 'colonize' ? 'selected' : ''}>Colonize</option><option value="unload" ${w.task === 'unload' ? 'selected' : ''}>Unload / invade</option>${st.cargoCap || w.task === 'load' || w.task === 'loadcol' ? ['All minerals', ...catalog.minerals].map((m, k) => `<option value="load:${k}" ${w.task === 'load' && (w.mineral || 0) === k ? 'selected' : ''}>Load ${k ? m : 'all minerals'}</option>`).join('') + `<option value="loadcol" ${w.task === 'loadcol' ? 'selected' : ''}>Load colonists</option>` : ''}${st.mining || st.cargoCap || w.task === 'mine' ? `<option value="mine" ${w.task === 'mine' ? 'selected' : ''}>Mine / collect</option>` : ''}${st.station || st.dock || w.task === 'station' ? `<option value="station" ${w.task === 'station' ? 'selected' : ''}>Build station${st.dock ? ' / dock' : ''}</option>` : ''}</select>
         <button class="small danger" data-act="del">✕</button></div>`;
     }).join('') + (f.repeat && wps.length ? `<p class="muted" style="font-size:12px">↻ then back to 1. ${esc(wps[0].planetId >= 0 ? this.planet(wps[0].planetId).name : 'the first waypoint')}, and around again.</p>` : '')
       : '<p class="muted">No orders: fleet holds position.</p>';
@@ -1096,8 +1116,8 @@ class GameUI {
       ${mine.sort((x, y) => y.pop - x.pop).map((p) => `<tr class="clickable" data-planet="${p.id}"><td>${esc(p.name)}</td><td>${fmt(p.pop)}</td><td>${p.resources}</td><td>${p.hab}%</td></tr>`).join('')}</table>`;
     const stations = (this.view.stations || []).filter((st) => st.own);
     if (stations.length) {
-      h += `<h4>Mining stations (${stations.length})</h4><table class="grid"><tr><th>Station</th><th>Output/turn</th><th>Stored</th><th>Armor</th><th>Fittings</th></tr>
-        ${stations.map((st) => `<tr class="clickable" data-planet="${st.planetId}"><td>${esc(st.name)}</td><td>${st.yield.reduce((a, b) => a + b, 0)} kT</td>
+      h += `<h4>Stations (${stations.length})</h4><table class="grid"><tr><th>Station</th><th>Output/turn</th><th>Stored</th><th>Armor</th><th>Fittings</th></tr>
+        ${stations.map((st) => `<tr class="clickable" data-planet="${st.planetId}"><td>${st.dock ? '⚓ ' : ''}${esc(st.name)}${st.dock && st.queue && st.queue.length ? ` <span class="muted">(building)</span>` : ''}</td><td>${st.yield.reduce((a, b) => a + b, 0)} kT</td>
           <td>${this.planet(st.planetId).owner === this.me.id ? '—' : `${st.stock.reduce((a, b) => a + b, 0)}/${st.cap}`}</td><td>${st.armor}/${st.maxArmor}</td><td title="${STATION_DRILLS[st.drillTier || 0]} drills, ${st.storageLevel || 0} storage bays">D${(st.drillTier || 0) + 1} S${st.storageLevel || 0}${st.upgrade ? ' 🔧' : ''}</td></tr>`).join('')}</table>`;
     }
     h += `<h4>Fleets (${fleets.length})</h4><table class="grid"><tr><th>Name</th><th>Ships</th><th>Location</th></tr>
@@ -1301,7 +1321,7 @@ class GameUI {
     let h = `<h3>Ship designs <span class="muted" style="font-size:12px;font-weight:400">${me.designs.length}</span></h3>
       <table class="grid designs-list"><tr><th>Name</th><th>Stats</th><th></th></tr>
       ${designs.map((x) => `<tr><td><b>${esc(x.name)}</b><div class="muted" style="font-size:11px">${esc(hullById(x.hull).name)}</div></td>
-      <td class="muted" style="font-size:12px">W${x.stats.idealWarp}/${x.stats.maxWarp} · ${x.stats.damage} dmg${x.stats.range ? ' @' + x.stats.range : ''} · spd ${x.stats.speed} · ${x.stats.armor}+${x.stats.shield} hp${x.stats.engines ? (x.stats.ramscoop ? ' · ramscoop' : ` · ${x.stats.fuelRange} ly range`) : ''}${x.stats.tanker ? ` · tanker ${x.stats.fuel} mg` : ''}${x.stats.mining ? ` · ⛏ ${x.stats.mining}` : ''}${x.stats.blight ? ` · ☣ blight ${x.stats.blight}` : ''}${x.stats.station ? ' · 🛰 station kit' : ''}${x.stats.cargo ? ' · ' + x.stats.cargo + ' kT' : ''}${x.stats.canColonize ? ' · colony' : ''}<br>${costStr(x.stats.cost)}</td>
+      <td class="muted" style="font-size:12px">W${x.stats.idealWarp}/${x.stats.maxWarp} · ${x.stats.damage} dmg${x.stats.range ? ' @' + x.stats.range : ''} · spd ${x.stats.speed} · ${x.stats.armor}+${x.stats.shield} hp${x.stats.engines ? (x.stats.ramscoop ? ' · ramscoop' : ` · ${x.stats.fuelRange} ly range`) : ''}${x.stats.tanker ? ` · tanker ${x.stats.fuel} mg` : ''}${x.stats.mining ? ` · ⛏ ${x.stats.mining}` : ''}${x.stats.blight ? ` · ☣ blight ${x.stats.blight}` : ''}${x.stats.station ? ' · 🛰 station kit' : ''}${x.stats.dock ? ' · ⚓ dock kit' : ''}${x.stats.cargo ? ' · ' + x.stats.cargo + ' kT' : ''}${x.stats.canColonize ? ' · colony' : ''}<br>${costStr(x.stats.cost)}</td>
       <td style="white-space:nowrap">${this.canUpgrade(x) ? `<button class="small primary" data-upgrade-design="${x.id}" title="Copy into the designer with the best parts you now have">Upgrade</button> ` : ''}<button class="small" data-copy="${x.id}" title="Copy into designer">Copy</button> <button class="small danger" data-del="${x.id}" title="Delete design">✕</button></td></tr>`).join('')}</table>
       ${me.designs.length > 8 ? `<button class="small" id="d-all">${showAll ? 'Show recent only' : `Show all ${me.designs.length} designs`}</button>` : ''}`;
 
@@ -1495,7 +1515,7 @@ class GameUI {
       const speedWhy = sp ? ` <span title="Battle speed = 0.5 + efficient warp ÷ 4 + thruster bonus − mass ÷ engines ÷ 250, rounded to 0.25 (0.75 to 5)">(${(0.5 + sp.warp / 4).toFixed(2)} from warp ${sp.warp}${sp.bonus ? ` + ${sp.bonus.toFixed(2)} thrusters` : ''} − ${sp.penalty.toFixed(2)} for ${s.mass} kT on ${sp.engines} engine${sp.engines === 1 ? '' : 's'})</span>` : '';
       el.innerHTML = `Warp ${s.idealWarp || '-'} efficient / ${s.maxWarp || '-'} max · Mass ${s.mass} kT (hull ${hull.mass} + parts ${partsMass})<br>
         ${!s.engines ? 'No engines' : s.ramscoop ? '<span class="good">Ramscoop: burns no fuel, unlimited range</span>' : `Fuel ${s.fuel} mg · burns ${s.fuelPerLY} mg/ly at warp ${s.idealWarp} (${s.fuelEff}% engine burn) · range ${s.fuelRange} ly`}${s.tanker ? ` · <span class="good">Tanker: can refuel other fleets (${s.fuel} mg)</span>` : ''}<br>
-        Damage ${s.damage}${s.range ? ` (range ${s.minRange === s.range ? s.range : s.minRange + '–' + s.range})` : ''} · Battle speed <b>${s.speed}</b>${speedWhy} · Armor ${s.armor} · Shields ${s.shield}${s.regen ? ` (+${s.regen}/round)` : ''}${s.targeting ? ` · Targeting +${s.targeting}%` : ''} · Cargo ${s.cargo} kT${s.blight ? ` · <span class="bad">Bio-weapons: blight ${s.blight}/turn</span>` : ''}${s.mining ? ` · <span class="good">Mining ${s.mining} kT/mineral/turn</span>` : ''}${s.station ? ` · <span class="good">Deploys as a station mining ${s.mining * 2} kT/mineral/turn with ${300 + s.cargo * 2} kT storage</span>` : ''} · Scanner ${s.scan} ly${s.canColonize ? ' · Colonizer' : ''}<br>
+        Damage ${s.damage}${s.range ? ` (range ${s.minRange === s.range ? s.range : s.minRange + '–' + s.range})` : ''} · Battle speed <b>${s.speed}</b>${speedWhy} · Armor ${s.armor} · Shields ${s.shield}${s.regen ? ` (+${s.regen}/round)` : ''}${s.targeting ? ` · Targeting +${s.targeting}%` : ''} · Cargo ${s.cargo} kT${s.blight ? ` · <span class="bad">Bio-weapons: blight ${s.blight}/turn</span>` : ''}${s.mining ? ` · <span class="good">Mining ${s.mining} kT/mineral/turn</span>` : ''}${s.dock ? ' · <span class="good">Deploys an orbital dock that refuels fleets and builds ships</span>' : ''}${s.station ? ` · <span class="good">Deploys as a station mining ${s.mining * 2} kT/mineral/turn with ${300 + s.cargo * 2} kT storage</span>` : ''} · Scanner ${s.scan} ly${s.canColonize ? ' · Colonizer' : ''}<br>
         Cost: ${costStr(s.cost)}${r.error ? `<div class="error">${esc(r.error)}</div>` : ''}`;
     } catch { /* ignore */ }
   }
@@ -1600,7 +1620,7 @@ function compSummary(c) {
     case 'fuel': return `(+${c.fuel} fuel${c.refuel ? ', refuels other fleets' : ''})`;
     case 'cargo': return `(${c.cargo} kT)`;
     case 'mining': return `(mines ${c.mining} kT/turn)`;
-    case 'station': return `(deploys a mining station, ${c.mining} kT/turn drill)`;
+    case 'station': return c.dock ? '(deploys an orbital dock: refuels our fleets, builds ships)' : `(deploys a mining station, ${c.mining} kT/turn drill)`;
     case 'colony': return `(colonize, ${c.cargo} kT colonists${c.prefab ? `, lands ${c.prefab} factories + ${c.prefab} mines` : ''}${c.terraform ? `, terraforms ${c.terraform} toward ideal` : ''})`;
     case 'blight': return `(bio-weapon: pushes an enemy world ${c.blight} point${c.blight === 1 ? '' : 's'} a turn away from its owner's ideal, half past defenses)`;
     case 'genetics': return `(empire-wide: ${[c.growthPct ? `+${c.growthPct}% population growth` : '', c.tolBonus ? `±${c.tolBonus} habitable range` : ''].filter(Boolean).join(', ')})`;

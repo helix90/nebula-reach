@@ -1524,7 +1524,7 @@ func TestBioWeapons(t *testing.T) {
 	g.aiProduction(b)
 	if findQueue(home, ItemTerraform) == nil {
 		t.Fatal("AI did not queue terraforming on a blighted world")
-	}	// A warlord AI fits one in its warships; a balanced one doesn't.
+	} // A warlord AI fits one in its warships; a balanced one doesn't.
 	hasBlight := func(p *Player) bool {
 		for _, id := range p.designByName("AI Warship").Slots {
 			if c := ComponentByID(id); c != nil && c.Kind == KindBlight {
@@ -1539,6 +1539,94 @@ func TestBioWeapons(t *testing.T) {
 		g.aiDesigns(b)
 		if hasBlight(b) != (style == "warlord") {
 			t.Fatalf("%s warship slots %v", style, b.designByName("AI Warship").Slots)
+		}
+	}
+}
+
+func TestOrbitalDocks(t *testing.T) {
+	g := newTestGame(t, 2, 0, "small")
+	p, enemy := g.Players[0], g.Players[1]
+	p.Tech[FieldConstruction] = 5
+	p.Unlocked["dockkit"] = true
+	var rocks []*Planet
+	for _, pl := range g.Planets {
+		if pl.Asteroid {
+			rocks = append(rocks, pl)
+		}
+	}
+	if len(rocks) < 2 {
+		t.Skip("map has fewer than two asteroid fields")
+	}
+	rock, rock2 := rocks[0], rocks[1]
+	if err := g.ValidateDesign(p, &Design{Name: "Dock Ship", Hull: "miningbarge", Slots: []string{"ion", "dockkit", "", "cargopod"}}); err != nil {
+		t.Fatal(err)
+	}
+	dockShip := p.addDesign("Dock Ship", "miningbarge", "ion", "dockkit", "", "cargopod")
+	if st := dockShip.Stats(); !st.Dock || st.Station {
+		t.Fatalf("dock ship stats %+v", st)
+	}
+	deploy := func(d *Design, pl *Planet) {
+		f := g.newFleet(p.ID, "Builder", pl.X, pl.Y)
+		f.Stacks = []Stack{{d.ID, 1}}
+		f.Waypoints = []Waypoint{{X: pl.X, Y: pl.Y, PlanetID: pl.ID, Warp: 5, Task: TaskStation}}
+		g.arrivalTasks()
+	}
+	// A new dock at an empty asteroid field.
+	deploy(dockShip, rock)
+	s := g.StationAt(rock.ID)
+	if s == nil || !s.Dock || s.Mining != 0 {
+		t.Fatalf("dock %+v", s)
+	}
+	// A dock kit at our mining station adds a dock to it.
+	deploy(p.designByName("Station Ship"), rock2)
+	deploy(dockShip, rock2)
+	if s2 := g.StationAt(rock2.ID); s2 == nil || !s2.Dock || s2.Mining == 0 {
+		t.Fatalf("mining station with dock %+v", s2)
+	}
+	// It refuels our fleets.
+	scout := p.designByName("Scout")
+	f := g.newFleet(p.ID, "Visitor", rock.X, rock.Y)
+	f.Stacks = []Stack{{scout.ID, 1}}
+	g.refuel()
+	if f.Fuel != float64(g.FleetStats(f).FuelCap) {
+		t.Fatalf("fuel %v after docking", f.Fuel)
+	}
+	// Minerals unloaded there go into its storage.
+	hauler := g.newFleet(p.ID, "Hauler", rock.X, rock.Y)
+	hauler.Stacks = []Stack{{p.designByName("Station Ship").ID, 1}}
+	hauler.Cargo.Minerals = Minerals{40, 40, 40}
+	hauler.Waypoints = []Waypoint{{X: rock.X, Y: rock.Y, PlanetID: rock.ID, Warp: 5, Task: TaskUnload}}
+	g.arrivalTasks()
+	if s.Stock != (Minerals{40, 40, 40}) {
+		t.Fatalf("dock stock %v", s.Stock)
+	}
+	// It builds ships from its storage, paying resources from research.
+	cost, _ := ItemCost(p, QueueItem{Kind: ItemShip, DesignID: scout.ID})
+	if err := g.SetDockQueue(p, s.ID, []QueueItem{{Kind: ItemShip, DesignID: scout.ID, Count: 1}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.SetDockQueue(p, s.ID, []QueueItem{{Kind: ItemFactory, Count: 1}}); err == nil {
+		t.Fatal("dock accepted a factory")
+	}
+	budget := make([]int, len(g.Players))
+	budget[p.ID] = 100
+	before := len(g.Fleets)
+	g.dockProduction(budget)
+	if len(g.Fleets) != before+1 || budget[p.ID] != 100-cost.Resources || s.Stock != (Minerals{40, 40, 40}).Sub(cost.Minerals) {
+		t.Fatalf("after build: fleets %d->%d, budget %d, stock %v (cost %+v)", before, len(g.Fleets), budget[p.ID], s.Stock, cost)
+	}
+	// An armed enemy fleet there shuts it down.
+	foe := g.newFleet(enemy.ID, "Raider", rock.X, rock.Y)
+	foe.Stacks = []Stack{{enemy.designByName("Picket").ID, 1}}
+	f.Fuel = 0
+	g.refuel()
+	if f.Fuel != 0 || g.dockServes(rock, p.ID) {
+		t.Fatal("dock worked with an enemy warship in orbit")
+	}
+	// The view shows our dock and its queue.
+	for _, sv := range g.ViewFor(p).Stations {
+		if sv.ID == s.ID && (!sv.Dock || sv.DockRate != DockRate) {
+			t.Fatalf("dock view %+v", sv)
 		}
 	}
 }

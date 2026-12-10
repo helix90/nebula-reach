@@ -160,7 +160,11 @@ type StationView struct {
 	Scan     int       `json:"scan,omitempty"`
 	Stock    *Minerals `json:"stock,omitempty"`
 	Yield    *Minerals `json:"yield,omitempty"`
+	Dock     bool      `json:"dock,omitempty"`
 	// Own stations only.
+	Queue        []QueueItem     `json:"queue,omitempty"`
+	Working      bool            `json:"working,omitempty"` // dock: refuelling and building
+	DockRate     int             `json:"dockRate,omitempty"`
 	DrillTier    int             `json:"drillTier,omitempty"`
 	StorageLevel int             `json:"storageLevel,omitempty"`
 	Upgrade      *StationUpgrade `json:"upgrade,omitempty"`
@@ -282,7 +286,10 @@ func (g *Game) ViewFor(p *Player) GameView {
 		if pl == nil || (!own && !inRange(sc, pl.X, pl.Y)) {
 			continue
 		}
-		sv := StationView{ID: s.ID, Owner: s.Owner, Name: s.Name, PlanetID: s.PlanetID, X: pl.X, Y: pl.Y, Own: own, Armor: s.Armor, MaxArmor: s.MaxArmor}
+		sv := StationView{ID: s.ID, Owner: s.Owner, Name: s.Name, PlanetID: s.PlanetID, X: pl.X, Y: pl.Y, Own: own, Armor: s.Armor, MaxArmor: s.MaxArmor, Dock: s.Dock}
+		if own && s.Dock {
+			sv.Queue, sv.Working, sv.DockRate = s.Queue, g.dockServes(pl, s.Owner), DockRate
+		}
 		if own {
 			stock, yield := s.Stock, g.StationYield(s)
 			sv.Mining, sv.Cap, sv.Scan, sv.Stock, sv.Yield = s.Mining, s.Cap, s.Scan, &stock, &yield
