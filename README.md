@@ -247,6 +247,10 @@ JavaScript client, and it runs on Fly.io.
   than its world now supports (with the expected loss per turn), or the world is no
   longer livable at all (with how many turns until it dies out). It warns again only
   after the colony has recovered.
+  Each turn a world terraforms, its report names the axes that moved, the habitability
+  change and, after a bio-weapon attack, how much of the damage is repaired ("8 of 10
+  points"). When a world is as close to your ideal as it can get, a last message says
+  terraforming there is complete.
 - **Victory:** be the last empire standing.
 
 ## Running locally

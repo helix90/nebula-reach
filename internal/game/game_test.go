@@ -2,6 +2,7 @@ package game
 
 import (
 	"encoding/json"
+	"fmt"
 	"math"
 	"math/rand"
 	"strings"
@@ -1682,5 +1683,45 @@ func TestAIForwardDocks(t *testing.T) {
 	foe.Stacks = []Stack{{enemy.designByName("Picket").ID, 1}}
 	if b := g.aiNearestBase(p, rock.X, rock.Y); b == rock {
 		t.Fatal("blockaded dock still counted as a base")
+	}
+}
+
+func TestTerraformingReports(t *testing.T) {
+	g := newTestGame(t, 1, 0, "small")
+	p := g.Players[0]
+	var home *Planet
+	for _, pl := range g.Planets {
+		if pl.Owner == p.ID {
+			home = pl
+		}
+	}
+	home.Env = p.Race.Ideal
+	home.Env[EnvTemp] += 6 // 6 points off on one axis
+	home.Surface = Minerals{1000, 1000, 1000}
+	home.BlightLeft, home.BlightTotal = 6, 10
+	// Part way: one report naming the axis, habitability and repair.
+	home.Queue = []QueueItem{{Kind: ItemTerraform, Count: 4}}
+	p.Messages = nil
+	g.buildQueue(home, p, 1000)
+	if len(p.Messages) != 1 {
+		t.Fatalf("messages %v", p.Messages)
+	}
+	want := fmt.Sprintf("Terraforming on %s: temperature %d → %d.", home.Name, p.Race.Ideal[EnvTemp]+6, p.Race.Ideal[EnvTemp]+2)
+	if m := p.Messages[0]; !strings.HasPrefix(m, want) || !strings.Contains(m, "8 of 10 points of bio-weapon damage repaired") {
+		t.Fatalf("report %q", m)
+	}
+	// Finishing: the last points, then a completion report.
+	home.Queue = []QueueItem{{Kind: ItemTerraform, Count: 10}}
+	p.Messages = nil
+	g.buildQueue(home, p, 1000)
+	if len(p.Messages) != 2 || !strings.Contains(p.Messages[0], "Bio-weapon damage fully repaired") ||
+		!strings.Contains(p.Messages[1], "is complete") || home.Env != p.Race.Ideal {
+		t.Fatalf("messages %v, env %v", p.Messages, home.Env)
+	}
+	// Nothing queued, nothing said.
+	p.Messages = nil
+	g.buildQueue(home, p, 1000)
+	if len(p.Messages) != 0 {
+		t.Fatalf("idle planet reported %v", p.Messages)
 	}
 }

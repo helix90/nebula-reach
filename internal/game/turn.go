@@ -6,6 +6,7 @@ import (
 	"math/rand"
 	"sort"
 	"strconv"
+	"strings"
 )
 
 // ReadyForTurn reports whether every active human has submitted.
@@ -343,6 +344,7 @@ func (g *Game) invade(f *Fleet, pl *Planet) {
 			survivors = 100
 		}
 		pl.Owner = attacker.ID
+		pl.BlightLeft, pl.BlightTotal = 0, 0 // that damage was aimed at the old owner
 		pl.Pop = survivors
 		pl.Defenses = 0
 		pl.Queue = nil
@@ -438,6 +440,8 @@ func (g *Game) blightPlanets() {
 			}
 			after := victim.Habitability(pl.Env)
 			pl.Blighted = g.Turn
+			pl.BlightLeft += moved
+			pl.BlightTotal += moved
 			a := g.Players[att]
 			a.Message(fmt.Sprintf("Our bio-weapons blighted %s: habitability for %s fell from %d%% to %d%%.", pl.Name, victim.Name, before, after))
 			victim.Message(fmt.Sprintf("⚠ %s was struck by bio-weapons from %s: habitability fell from %d%% to %d%%. Terraforming can repair it.", pl.Name, g.fleetLabels(carriers[att], victim.ID), before, after))
@@ -480,7 +484,7 @@ func (g *Game) abandon(pl *Planet) {
 	pl.Queue = nil
 	pl.Homeworld = false
 	pl.HabWatch = nil
-	pl.Blighted = 0
+	pl.Blighted, pl.BlightLeft, pl.BlightTotal = 0, 0, 0
 }
 
 // ---- Production, mining and research ----
@@ -708,6 +712,7 @@ func (g *Game) terraformAxis(pl *Planet, owner *Player) int {
 
 // buildQueue spends resources on a planet's queue and returns leftovers.
 func (g *Game) buildQueue(pl *Planet, owner *Player, avail int) int {
+	defer g.reportTerraforming(pl, owner, pl.Env, owner.Habitability(pl.Env), findQueue(pl, ItemTerraform) != nil, pl.BlightLeft)()
 	built := map[int]int{} // design id -> count built this turn
 	var keep []QueueItem
 	blocked := false
@@ -791,6 +796,37 @@ func (g *Game) buildQueue(pl *Planet, owner *Player, avail int) int {
 	return avail
 }
 
+// reportTerraforming returns a function that, once the queue has run, tells
+// the owner what terraforming did on pl this turn: which axes moved, the
+// habitability change and any bio-weapon damage still to undo, or that the
+// world is as close to ideal as it gets and the terraform order is done.
+func (g *Game) reportTerraforming(pl *Planet, owner *Player, env [NumEnv]int, hab int, queued bool, blight int) func() {
+	return func() {
+		var moved []string
+		for i := range env {
+			if pl.Env[i] != env[i] {
+				moved = append(moved, fmt.Sprintf("%s %d → %d", strings.ToLower(EnvNames[i]), env[i], pl.Env[i]))
+			}
+		}
+		if len(moved) > 0 {
+			msg := fmt.Sprintf("Terraforming on %s: %s. Habitability %d%% → %d%%.", pl.Name, strings.Join(moved, ", "), hab, owner.Habitability(pl.Env))
+			if blight > 0 {
+				if pl.BlightLeft == 0 {
+					msg += " Bio-weapon damage fully repaired."
+					pl.BlightTotal = 0
+				} else {
+					msg += fmt.Sprintf(" %d of %d points of bio-weapon damage repaired.", pl.BlightTotal-pl.BlightLeft, pl.BlightTotal)
+				}
+			}
+			owner.Message(msg)
+		}
+		if queued && findQueue(pl, ItemTerraform) == nil && g.terraformAxis(pl, owner) < 0 {
+			owner.Message(fmt.Sprintf("Terraforming on %s is complete: it is as close to our ideal as it can get (habitability %d%%).", pl.Name, owner.Habitability(pl.Env)))
+			pl.BlightLeft, pl.BlightTotal = 0, 0
+		}
+	}
+}
+
 func hasMinerals(have, need Minerals) bool {
 	for i := range have {
 		if have[i] < need[i] {
@@ -814,6 +850,9 @@ func (g *Game) completeUnit(pl *Planet, owner *Player, it QueueItem, built map[i
 				pl.Env[ax]++
 			} else {
 				pl.Env[ax]--
+			}
+			if pl.BlightLeft > 0 {
+				pl.BlightLeft--
 			}
 		}
 	case ItemShip:

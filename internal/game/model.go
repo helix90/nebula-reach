@@ -131,8 +131,12 @@ type Planet struct {
 	// HabWatch remembers the owner's habitability here and any warning
 	// already given, so a colony in trouble is reported once.
 	HabWatch *HabWatch `json:"habWatch,omitempty"`
-	// Blighted is the last turn bio-weapons struck this world.
-	Blighted int `json:"blighted,omitempty"`
+	// Blighted is the last turn bio-weapons struck this world. BlightLeft is
+	// how many points of that damage terraforming has yet to undo, out of
+	// BlightTotal since the world was last fully repaired.
+	Blighted    int `json:"blighted,omitempty"`
+	BlightLeft  int `json:"blightLeft,omitempty"`
+	BlightTotal int `json:"blightTotal,omitempty"`
 }
 
 // HabWatch is a colony's last seen habitability and strain: "" (fine),
