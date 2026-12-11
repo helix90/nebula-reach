@@ -72,6 +72,9 @@ type FleetView struct {
 	MineSite  int         `json:"mineSite,omitempty"`
 	Repeat    bool        `json:"repeat,omitempty"`
 	MineYield *Minerals   `json:"mineYield,omitempty"`
+	// Move is last turn's movement (x, y): heading and speed, never the
+	// destination.
+	Move *[2]float64 `json:"move,omitempty"`
 }
 
 type DesignView struct {
@@ -305,6 +308,10 @@ func (g *Game) ViewFor(p *Player) GameView {
 		}
 		owner := g.Players[f.Owner]
 		fv := FleetView{ID: f.ID, Owner: f.Owner, X: f.X, Y: f.Y, Own: own, Ships: f.ShipCount(), PlanetID: -1}
+		if f.Move != ([2]float64{}) {
+			mv := f.Move
+			fv.Move = &mv
+		}
 		if pl := g.PlanetAt(f.X, f.Y); pl != nil {
 			fv.PlanetID = pl.ID
 		}

@@ -66,7 +66,24 @@ func (g *Game) GenerateTurn() {
 
 // ---- Movement ----
 
+// moveFleets moves every fleet, then records how far each moved, so other
+// empires can see its heading and speed.
 func (g *Game) moveFleets() {
+	start := make(map[*Fleet][2]float64, len(g.Fleets))
+	for _, f := range g.Fleets {
+		start[f] = [2]float64{f.X, f.Y}
+	}
+	g.moveFleetsStep()
+	for _, f := range g.Fleets {
+		if s, ok := start[f]; ok {
+			f.Move = [2]float64{f.X - s[0], f.Y - s[1]}
+		} else {
+			f.Move = [2]float64{}
+		}
+	}
+}
+
+func (g *Game) moveFleetsStep() {
 	for _, f := range g.Fleets {
 		if len(f.Waypoints) == 0 {
 			continue

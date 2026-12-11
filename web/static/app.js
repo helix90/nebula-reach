@@ -520,6 +520,39 @@ class GameUI {
   }
 
   groupOf(f) { this.fleetGroups(); return this._fleetGroup.get(f.id); }
+
+  // groupMove is the shared last-turn movement of a group in transit, or
+  // null if it is in orbit, holding still, or its fleets move differently.
+  groupMove(g) {
+    const ms = g.fleets.map((f) => (f.planetId < 0 && f.move ? f.move : null));
+    if (ms.some((m) => !m)) return null;
+    const [a] = ms;
+    if (ms.some((m) => Math.abs(m[0] - a[0]) > 0.5 || Math.abs(m[1] - a[1]) > 0.5)) return null;
+    return a;
+  }
+
+  // heading describes how a foreign fleet moved last turn: compass
+  // direction, rough warp, and the first world in its path at that pace.
+  heading(f) {
+    if (!f.move) return f.planetId >= 0 ? 'In orbit' : 'Holding position';
+    const [dx, dy] = f.move, d = Math.hypot(dx, dy);
+    const dirs = ['east', 'southeast', 'south', 'southwest', 'west', 'northwest', 'north', 'northeast'];
+    const compass = (x, y) => dirs[(Math.round(Math.atan2(y, x) / (Math.PI / 4)) + 8) % 8];
+    const warp = Math.max(1, Math.round(Math.sqrt(d)));
+    if (f.planetId >= 0) return `Arrived last turn from the ${compass(-dx, -dy)}`;
+    const ux = dx / d, uy = dy / d;
+    let best = null, bestAlong = Infinity;
+    for (const p of this.view.planets) {
+      const vx = p.x - f.x, vy = p.y - f.y;
+      const along = vx * ux + vy * uy;
+      if (along <= 0.5) continue;
+      const lateral = Math.abs(vx * uy - vy * ux);
+      if (lateral <= Math.max(6, along * 0.12) && along < bestAlong) { best = p; bestAlong = along; }
+    }
+    const turns = best ? Math.max(1, Math.ceil(bestAlong / d)) : 0;
+    const toward = best ? ` · toward <a href="#" data-planet="${best.id}">${esc(best.name)}</a> (${turns} turn${turns > 1 ? 's' : ''} at this speed)` : '';
+    return `Heading ${compass(dx, dy)} at about warp ${warp}${toward}`;
+  }
   groupByKey(key) { return this.fleetGroups().find((g) => g.key === key); }
 
   hitTest(sx, sy) {
@@ -697,6 +730,18 @@ class GameUI {
         const w = f.waypoints[0];
         if (Math.hypot(w.x - f.x, w.y - f.y) > 0.01) ang = Math.atan2(w.y - f.y, w.x - f.x);
       }
+      const mv = !g.own && this.groupMove(g);
+      if (mv) {
+        // Foreign fleets in transit point the way they moved last turn, with
+        // a dashed line as far as they go in a turn.
+        ang = Math.atan2(mv[1], mv[0]);
+        const len = Math.hypot(mv[0], mv[1]) * this.cam.s;
+        ctx.save(); ctx.strokeStyle = col; ctx.globalAlpha = 0.7; ctx.setLineDash([3, 3]);
+        ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + Math.cos(ang) * len, y + Math.sin(ang) * len); ctx.stroke();
+        ctx.restore();
+        ctx.fillStyle = col; ctx.strokeStyle = '#000';
+        ctx.beginPath();
+      }
       const sz = 6;
       ctx.moveTo(x + Math.cos(ang) * sz, y + Math.sin(ang) * sz);
       ctx.lineTo(x + Math.cos(ang + 2.5) * sz, y + Math.sin(ang + 2.5) * sz);
@@ -762,8 +807,8 @@ class GameUI {
     let h = `<h3><span class="dot" style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${owner.color}"></span>
       ${g.own ? 'Our fleets' : `${esc(owner.name)} fleets`} ${where}</h3>
       <p class="muted">${g.fleets.length} fleets, ${fmt(g.ships)} ships${g.own ? ` (${armed} armed)` : ''}. Click one to select it.</p>
-      <table class="grid"><tr><th>Fleet</th><th>Ships</th>${g.own ? '<th>Orders</th>' : ''}</tr>
-      ${g.fleets.map((f) => `<tr class="clickable" data-pick="${f.id}"><td>${esc(f.name)}</td><td>${f.ships}</td>${g.own ? `<td class="muted" style="font-size:12px">${f.waypoints && f.waypoints.length ? `→ ${esc(f.waypoints[f.waypoints.length - 1].planetId >= 0 ? this.planet(f.waypoints[f.waypoints.length - 1].planetId).name : 'deep space')}${f.repeat ? ' ↻' : ''}` : 'holding'}</td>` : ''}</tr>`).join('')}</table>`;
+      <table class="grid"><tr><th>Fleet</th><th>Ships</th>${g.own ? '<th>Orders</th>' : '<th>Movement</th>'}</tr>
+      ${g.fleets.map((f) => `<tr class="clickable" data-pick="${f.id}"><td>${esc(f.name)}</td><td>${f.ships}</td>${g.own ? `<td class="muted" style="font-size:12px">${f.waypoints && f.waypoints.length ? `→ ${esc(f.waypoints[f.waypoints.length - 1].planetId >= 0 ? this.planet(f.waypoints[f.waypoints.length - 1].planetId).name : 'deep space')}${f.repeat ? ' ↻' : ''}` : 'holding'}</td>` : `<td class="muted" style="font-size:12px">${this.heading(f)}</td>`}</tr>`).join('')}</table>`;
     const lead = g.fleets.reduce((x, y) => (y.ships > x.ships ? y : x));
     if (g.own) h += `<p><button id="g-merge" class="primary">Merge all ${g.fleets.length} into ${esc(lead.name)}</button></p>`;
     el.innerHTML = h;
@@ -952,8 +997,10 @@ class GameUI {
     const loc = f.planetId >= 0 ? `orbiting <a href="#" data-planet="${f.planetId}">${esc(this.planet(f.planetId).name)}</a>` : `in deep space (${f.x.toFixed(0)}, ${f.y.toFixed(0)})`;
     h += `<div class="muted">${loc}</div>`;
     if (!f.own) {
+      h += `<p>${this.heading(f)}</p>`;
       h += `<h4>Ships</h4><table class="grid">${f.stacks.map((s) => `<tr><td>${esc(s.name)}</td><td>× ${s.count}</td></tr>`).join('')}</table>
-        <p class="muted">Owner: <span style="color:${owner.color}">${esc(owner.name)}</span> · Mass ${fmt(f.mass)} kT</p>`;
+        <p class="muted">Owner: <span style="color:${owner.color}">${esc(owner.name)}</span> · Mass ${fmt(f.mass)} kT</p>
+        <p class="muted" style="font-size:12px">Heading and speed come from its movement last turn; its orders are unknown.</p>`;
       el.innerHTML = h;
       this.bindPlanetLinks(el);
       return;

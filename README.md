@@ -183,6 +183,10 @@ JavaScript client, and it runs on Fly.io.
   fuel at all, but each is one warp slower than the fueled drive of its tier. Ramscoop
   escorts add nothing to their fleet's fuel bill.
 - **Fog of war.** Planet details and enemy fleets are only visible inside scanner range.
+  Foreign fleets in transit point the way they moved last turn, with a dashed line as
+  far as they travel in a turn. Their panel gives the heading, rough warp and the first
+  world in their path ("Heading northeast at about warp 6 · toward Vexeth (2 turns at
+  this speed)"). Their actual orders stay hidden, so a fleet can still change course.
 - **Tactical combat.** Battles are fought on a 2D battlefield over up to 16 rounds.
   Sides start about 10 units apart and close at their battle speed, which comes from
   their engines and is reduced by mass. Every weapon has a range:

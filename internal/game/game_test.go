@@ -1725,3 +1725,29 @@ func TestTerraformingReports(t *testing.T) {
 		t.Fatalf("idle planet reported %v", p.Messages)
 	}
 }
+
+func TestFleetHeadingVisible(t *testing.T) {
+	g := newTestGame(t, 2, 0, "small")
+	a, b := g.Players[0], g.Players[1]
+	f := g.newFleet(b.ID, "Mover", 100, 100)
+	f.Stacks = []Stack{{b.designByName("Scout").ID, 1}}
+	f.Fuel = 1000
+	f.Waypoints = []Waypoint{{X: 200, Y: 100, PlanetID: -1, Warp: 5}}
+	idle := g.newFleet(b.ID, "Idle", 110, 110)
+	idle.Stacks = []Stack{{b.designByName("Scout").ID, 1}}
+	g.moveFleets()
+	if f.Move[0] != 25 || f.Move[1] != 0 || idle.Move != ([2]float64{}) {
+		t.Fatalf("moves %v / %v", f.Move, idle.Move)
+	}
+	// The other empire sees the movement (heading and speed), never the orders.
+	scout := g.newFleet(a.ID, "Watcher", f.X, f.Y)
+	scout.Stacks = []Stack{{a.designByName("Scout").ID, 1}}
+	for _, fv := range g.ViewFor(a).Fleets {
+		if fv.ID == f.ID && (fv.Move == nil || fv.Move[0] != 25 || len(fv.Waypoints) != 0) {
+			t.Fatalf("enemy fleet view %+v", fv)
+		}
+		if fv.ID == idle.ID && fv.Move != nil {
+			t.Fatalf("idle fleet shows a move: %+v", fv)
+		}
+	}
+}
