@@ -253,7 +253,12 @@ JavaScript client, and it runs on Fly.io.
   **Enemy sighted** warning (once per approach). An armed fleet picked up as a
   contact within 160 ly gives an earlier **Contact** warning with its owner, rough
   size and heading. Battle reports also have a Replay
-  button.
+  button. Each report gives the damage you dealt (and how much enemy shields absorbed)
+  and the damage you took, so a battle with no kills still shows whether your guns
+  hit. If any of your armed ships never fired, the report says why. For example:
+  "outranged and outpaced: their Corvette (speed 2.75, range 5) kept away from ours
+  (speed 1.25, range 1)". It can also blame planetary batteries that outrange
+  attackers.
   A colony that starts to shrink gets a ⚠ warning once: either it holds more people
   than its world now supports (with the expected loss per turn), or the world is no
   longer livable at all (with how many turns until it dies out). It warns again only

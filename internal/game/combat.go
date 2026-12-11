@@ -115,6 +115,10 @@ type combatant struct {
 	start     int
 	fled      bool
 	fired     bool
+	// Damage this unit dealt, by target owner, and how much of it enemy
+	// shields soaked up.
+	dealtTo  map[int]float64
+	absorbed float64
 }
 
 func (c *combatant) alive() bool { return c.count > 0 && !c.fled }
@@ -375,7 +379,13 @@ func (g *Game) battle(rng *rand.Rand, x, y float64, fleets []*Fleet, pl *Planet)
 						d *= 1 - 0.3*math.Min(1, u.dist(t)/math.Max(w.rng, 0.1))
 					}
 					before := t.count
+					shieldBefore := t.shield
 					over := t.hit(d, bypass)
+					if u.dealtTo == nil {
+						u.dealtTo = map[int]float64{}
+					}
+					u.dealtTo[t.owner] += d - over
+					u.absorbed += shieldBefore - t.shield
 					k := shotKey{index[u], index[t], w.class}
 					sh := fire[k]
 					if sh == nil {
@@ -557,20 +567,91 @@ func (g *Game) reportBattle(x, y float64, pl *Planet, units []*combatant, rounds
 		if f := fled[o]; len(f) > 0 {
 			msg += " Escaped: " + strings.Join(f, ", ") + "."
 		}
-		fired := false
-		for _, u := range units {
-			if u.owner == o && u.fired {
-				fired = true
-			}
-		}
-		if !fired && killed[o] == 0 {
-			for _, u := range units {
-				if u.owner == o && u.armed() {
-					msg += " Our weapons never got within range."
-					break
-				}
-			}
-		}
+		msg += damageSummary(units, o)
+		msg += outrangedNote(units, o)
 		g.Players[o].Message(msg)
 	}
+}
+
+// damageSummary reports the damage a player dealt and took, so a battle
+// with no kills still shows whether its guns did anything.
+func damageSummary(units []*combatant, o int) string {
+	var dealt, absorbed, taken float64
+	for _, u := range units {
+		if u.owner == o {
+			for _, d := range u.dealtTo {
+				dealt += d
+			}
+			absorbed += u.absorbed
+		} else {
+			taken += u.dealtTo[o]
+		}
+	}
+	s := fmt.Sprintf(" We dealt %s damage", thousands(dealt))
+	if absorbed >= 0.5 {
+		s += fmt.Sprintf(" (%s absorbed by shields)", thousands(absorbed))
+	}
+	return s + fmt.Sprintf(" and took %s.", thousands(taken))
+}
+
+// outrangedNote explains why armed stacks never fired: the enemy that hurt
+// them most had longer range, and often more speed, so they never closed.
+func outrangedNote(units []*combatant, o int) string {
+	var idle []*combatant
+	for _, u := range units {
+		if u.owner == o && u.armed() && !u.fired {
+			idle = append(idle, u)
+		}
+	}
+	if len(idle) == 0 {
+		return ""
+	}
+	myRange, mySpeed := 0.0, 0.0
+	var names []string
+	for _, u := range idle {
+		myRange = math.Max(myRange, u.maxRange)
+		mySpeed = math.Max(mySpeed, u.speed)
+		names = append(names, u.name)
+	}
+	who := "Our " + strings.Join(names, ", ") + " never fired"
+	var foe *combatant
+	for _, u := range units {
+		if u.owner != o && u.maxRange > myRange && u.dealtTo[o] > 0 && (foe == nil || u.dealtTo[o] > foe.dealtTo[o]) {
+			foe = u
+		}
+	}
+	if foe == nil {
+		return " " + who + ": no enemy came within range."
+	}
+	them := "their " + foe.hull
+	if foe.planet != nil {
+		return fmt.Sprintf(" %s: %s (range %s) outranged ours (range %s) and wore them down on the approach.",
+			who, foe.name, num(foe.maxRange), num(myRange))
+	}
+	if foe.speed*retreatSpeed >= mySpeed {
+		return fmt.Sprintf(" %s: outranged and outpaced. %s (speed %s, range %s) kept away from ours (speed %s, range %s). Faster ships or longer-range weapons would let ours hit back.",
+			who, upperFirst(them), num(foe.speed), num(foe.maxRange), num(mySpeed), num(myRange))
+	}
+	return fmt.Sprintf(" %s: outranged. %s (range %s) hit ours (range %s) before they closed.",
+		who, upperFirst(them), num(foe.maxRange), num(myRange))
+}
+
+func num(v float64) string {
+	return strings.TrimSuffix(strings.TrimRight(fmt.Sprintf("%.2f", v), "0"), ".")
+}
+
+func upperFirst(s string) string {
+	if s == "" {
+		return s
+	}
+	return strings.ToUpper(s[:1]) + s[1:]
+}
+
+func thousands(v float64) string {
+	n := int(math.Round(v))
+	s := fmt.Sprint(n)
+	for i := len(s) - 3; i > 0; i -= 3 {
+		s = s[:i] + "," + s[i:]
+	}
+	return s
 }

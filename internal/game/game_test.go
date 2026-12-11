@@ -1807,3 +1807,32 @@ func TestTwoLevelScanners(t *testing.T) {
 		t.Fatalf("contact messages %v", a.Messages)
 	}
 }
+
+func TestBattleReportExplainsKiting(t *testing.T) {
+	sniper := Design{Hull: "corvette", Slots: []string{"gimbal", "lance", "lance", "nanoweave"}}
+	brawler := Design{Hull: "corvette", Slots: []string{"ion", "plasma", "plasma", "nanoweave"}}
+	g, _, fb := duel(t, sniper, brawler, 3, 3)
+	if fb.ShipCount() != 0 {
+		t.Fatalf("brawlers should be destroyed")
+	}
+	find := func(p *Player) string {
+		for _, m := range p.Messages {
+			if strings.HasPrefix(m, "Battle at") {
+				return m
+			}
+		}
+		t.Fatalf("no battle report for %s: %v", p.Name, p.Messages)
+		return ""
+	}
+	lost, won := find(g.Players[1]), find(g.Players[0])
+	for _, want := range []string{"We dealt 0 damage and took ", "Our B never fired: outranged and outpaced.", "(speed ", "range 4)", "range 1)"} {
+		if !strings.Contains(lost, want) {
+			t.Errorf("loser's report should mention %q: %s", want, lost)
+		}
+	}
+	if !strings.Contains(won, "We dealt ") || !strings.Contains(won, "and took 0.") || strings.Contains(won, "never fired") {
+		t.Errorf("winner's report: %s", won)
+	}
+	t.Log(lost)
+	t.Log(won)
+}
