@@ -187,6 +187,11 @@ JavaScript client, and it runs on Fly.io.
   far as they travel in a turn. Their panel gives the heading, rough warp and the first
   world in their path ("Heading northeast at about warp 6 · toward Vexeth (2 turns at
   this speed)"). Their actual orders stay hidden, so a fleet can still change course.
+  Scanners work at two levels. Inside scanner range you see everything: ship classes,
+  counts and mass. Out to twice that range (the dashed outer ring) fleets are only
+  **contacts**: drawn as hollow markers with their owner, a rough size ("5–9 ships")
+  and heading, but no ship details. Planets and stations still need a full scan.
+  AI empires only act on fleets they have fully scanned.
 - **Tactical combat.** Battles are fought on a 2D battlefield over up to 16 rounds.
   Sides start about 10 units apart and close at their battle speed, which comes from
   their engines and is reduced by mass. Every weapon has a range:
@@ -245,7 +250,9 @@ JavaScript client, and it runs on Fly.io.
   Enemy fleets are known by a unique designation such as "Vorr Collective fleet #12",
   used on the map and in battle, bombardment, invasion and station-attack reports.
   When an armed enemy fleet comes within 80 ly of one of your worlds you get an
-  **Enemy sighted** warning (once per approach). Battle reports also have a Replay
+  **Enemy sighted** warning (once per approach). An armed fleet picked up as a
+  contact within 160 ly gives an earlier **Contact** warning with its owner, rough
+  size and heading. Battle reports also have a Replay
   button.
   A colony that starts to shrink gets a ⚠ warning once: either it holds more people
   than its world now supports (with the expected loss per turn), or the world is no

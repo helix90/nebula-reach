@@ -1751,3 +1751,59 @@ func TestFleetHeadingVisible(t *testing.T) {
 		}
 	}
 }
+
+func TestTwoLevelScanners(t *testing.T) {
+	g := newTestGame(t, 2, 0, "medium")
+	a, b := g.Players[0], g.Players[1]
+	var home *Planet
+	for _, pl := range g.Planets {
+		if pl.Owner == a.ID {
+			home = pl
+		}
+	}
+	// Clear the field so only our homeworld scans.
+	g.Fleets = nil
+	g.Stations = nil
+	r := g.PlanetScanRange(home)
+	place := func(name string, d float64, ships int) *Fleet {
+		f := g.newFleet(b.ID, name, home.X+d, home.Y)
+		f.Stacks = []Stack{{b.designByName("Picket").ID, ships}}
+		f.Move = [2]float64{-9, 0}
+		return f
+	}
+	near := place("Near", r*0.5, 3)
+	mid := place("Mid", r*1.5, 7)
+	far := place("Far", r*2.5, 1)
+	got := map[int]FleetView{}
+	for _, fv := range g.ViewFor(a).Fleets {
+		got[fv.ID] = fv
+	}
+	if fv, ok := got[near.ID]; !ok || fv.Contact || len(fv.Stacks) == 0 || fv.Ships != 3 {
+		t.Fatalf("scanned fleet view %+v", fv)
+	}
+	if fv, ok := got[mid.ID]; !ok || !fv.Contact || len(fv.Stacks) != 0 || fv.ShipsApprox != "5–9" || fv.Ships != 5 || fv.Move == nil || fv.Mass != 0 {
+		t.Fatalf("contact view %+v", fv)
+	}
+	if _, ok := got[far.ID]; ok {
+		t.Fatal("fleet beyond detection range is visible")
+	}
+	// An armed contact approaching gets one early warning, naming no ships.
+	if r*1.5 > threatRange*DetectMult {
+		t.Skip("homeworld scanner too long for the warning distance")
+	}
+	a.Messages = nil
+	g.reportContacts(a)
+	g.reportContacts(a)
+	n := 0
+	for _, m := range a.Messages {
+		if strings.HasPrefix(m, "Contact:") {
+			n++
+			if !strings.Contains(m, "5–9 ships, unidentified") || !strings.Contains(m, "heading west") || strings.Contains(m, "Picket") {
+				t.Fatalf("contact message %q", m)
+			}
+		}
+	}
+	if n != 1 {
+		t.Fatalf("contact messages %v", a.Messages)
+	}
+}

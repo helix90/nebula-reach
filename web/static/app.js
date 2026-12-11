@@ -624,6 +624,14 @@ class GameUI {
       const circles = [];
       v.planets.forEach((p) => { if (p.owner === me.id) circles.push([p.x, p.y, p.scanRange]); });
       v.fleets.forEach((f) => { if (f.own) circles.push([f.x, f.y, f.stats.scan]); });
+      (v.stations || []).forEach((st) => { if (st.own) circles.push([st.x, st.y, st.scan]); });
+      // Detection: contacts only (owner, rough size, heading).
+      ctx.save(); ctx.setLineDash([4, 6]); ctx.strokeStyle = 'rgba(95,212,196,.12)';
+      for (const [x, y, r] of circles) {
+        const [sx, sy] = this.toScreen(x, y);
+        ctx.beginPath(); ctx.arc(sx, sy, r * DETECT_MULT * s, 0, Math.PI * 2); ctx.stroke();
+      }
+      ctx.restore();
       for (const [x, y, r] of circles) {
         const [sx, sy] = this.toScreen(x, y);
         ctx.beginPath(); ctx.arc(sx, sy, r * s, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
@@ -746,8 +754,14 @@ class GameUI {
       ctx.moveTo(x + Math.cos(ang) * sz, y + Math.sin(ang) * sz);
       ctx.lineTo(x + Math.cos(ang + 2.5) * sz, y + Math.sin(ang + 2.5) * sz);
       ctx.lineTo(x + Math.cos(ang - 2.5) * sz, y + Math.sin(ang - 2.5) * sz);
-      ctx.closePath(); ctx.fill(); ctx.stroke();
-      if (!f.own) { ctx.strokeStyle = '#e35d6a'; ctx.beginPath(); ctx.arc(x, y, 8, 0, Math.PI * 2); ctx.stroke(); }
+      ctx.closePath();
+      const contact = g.fleets.every((x) => x.contact);
+      if (contact) { ctx.save(); ctx.strokeStyle = col; ctx.lineWidth = 1.5; ctx.stroke(); ctx.restore(); } else { ctx.fill(); ctx.stroke(); }
+      if (!f.own) {
+        ctx.save(); ctx.strokeStyle = '#e35d6a';
+        if (contact) { ctx.setLineDash([2, 3]); ctx.globalAlpha = 0.8; }
+        ctx.beginPath(); ctx.arc(x, y, 8, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
+      }
       if (g.fleets.length > 1) badges.push({ x, y, col, label: String(g.fleets.length), n: g.fleets.length });
       boxes.push([x - 7, y - 7, x + 7, y + 7]);
     }
@@ -806,9 +820,9 @@ class GameUI {
     const armed = g.fleets.filter((f) => f.stats ? f.stats.damage > 0 : true).length;
     let h = `<h3><span class="dot" style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${owner.color}"></span>
       ${g.own ? 'Our fleets' : `${esc(owner.name)} fleets`} ${where}</h3>
-      <p class="muted">${g.fleets.length} fleets, ${fmt(g.ships)} ships${g.own ? ` (${armed} armed)` : ''}. Click one to select it.</p>
+      <p class="muted">${g.fleets.length} fleets, ${g.fleets.some((f) => f.contact) ? 'at least ' : ''}${fmt(g.ships)} ships${g.own ? ` (${armed} armed)` : ''}. Click one to select it.</p>
       <table class="grid"><tr><th>Fleet</th><th>Ships</th>${g.own ? '<th>Orders</th>' : '<th>Movement</th>'}</tr>
-      ${g.fleets.map((f) => `<tr class="clickable" data-pick="${f.id}"><td>${esc(f.name)}</td><td>${f.ships}</td>${g.own ? `<td class="muted" style="font-size:12px">${f.waypoints && f.waypoints.length ? `→ ${esc(f.waypoints[f.waypoints.length - 1].planetId >= 0 ? this.planet(f.waypoints[f.waypoints.length - 1].planetId).name : 'deep space')}${f.repeat ? ' ↻' : ''}` : 'holding'}</td>` : `<td class="muted" style="font-size:12px">${this.heading(f)}</td>`}</tr>`).join('')}</table>`;
+      ${g.fleets.map((f) => `<tr class="clickable" data-pick="${f.id}"><td>${esc(f.name)}${f.contact ? ' <span class="muted">(contact)</span>' : ''}</td><td>${f.contact ? f.shipsApprox : f.ships}</td>${g.own ? `<td class="muted" style="font-size:12px">${f.waypoints && f.waypoints.length ? `→ ${esc(f.waypoints[f.waypoints.length - 1].planetId >= 0 ? this.planet(f.waypoints[f.waypoints.length - 1].planetId).name : 'deep space')}${f.repeat ? ' ↻' : ''}` : 'holding'}</td>` : `<td class="muted" style="font-size:12px">${this.heading(f)}</td>`}</tr>`).join('')}</table>`;
     const lead = g.fleets.reduce((x, y) => (y.ships > x.ships ? y : x));
     if (g.own) h += `<p><button id="g-merge" class="primary">Merge all ${g.fleets.length} into ${esc(lead.name)}</button></p>`;
     el.innerHTML = h;
@@ -859,7 +873,7 @@ class GameUI {
           <tr><td>Mines</td><td>${p.mines}${own ? ` (cap ${p.instCap}, ${Math.min(p.mines, Math.floor(p.pop / 1000))} worked)` : ''}</td></tr>
           <tr><td>Factories</td><td>${p.factories}${own ? ` (cap ${p.instCap}, ${Math.min(p.factories, Math.floor(p.pop / 1000))} worked)` : ''}</td></tr>
           <tr><td>Defenses</td><td>${p.defenses}</td></tr>
-          ${own ? `<tr><td>Scanner range</td><td>${p.scanRange} ly</td></tr>` : ''}</table>`;
+          ${own ? `<tr><td>Scanner range</td><td>${p.scanRange} ly <span class="muted">· detects fleets to ${p.scanRange * DETECT_MULT} ly</span></td></tr>` : ''}</table>`;
       }
     }
     const station = (v.stations || []).find((st) => st.planetId === p.id);
@@ -996,6 +1010,16 @@ class GameUI {
     let h = `<h3><span style="color:${owner.color}">▲</span> ${esc(f.name)}</h3>`;
     const loc = f.planetId >= 0 ? `orbiting <a href="#" data-planet="${f.planetId}">${esc(this.planet(f.planetId).name)}</a>` : `in deep space (${f.x.toFixed(0)}, ${f.y.toFixed(0)})`;
     h += `<div class="muted">${loc}</div>`;
+    if (f.contact) {
+      h += `<p>${this.heading(f)}</p>
+        <table class="kv"><tr><td>Owner</td><td><span style="color:${owner.color}">${esc(owner.name)}</span></td></tr>
+        <tr><td>Size</td><td>${f.shipsApprox} ship${f.shipsApprox === '1' ? '' : 's'}</td></tr>
+        <tr><td>Ships</td><td class="muted">Unknown</td></tr></table>
+        <p class="muted" style="font-size:12px">📡 A contact: detected beyond scanner range, so only its owner, rough size and heading are known. Bring a scanner within range to identify its ships.</p>`;
+      el.innerHTML = h;
+      this.bindPlanetLinks(el);
+      return;
+    }
     if (!f.own) {
       h += `<p>${this.heading(f)}</p>`;
       h += `<h4>Ships</h4><table class="grid">${f.stacks.map((s) => `<tr><td>${esc(s.name)}</td><td>× ${s.count}</td></tr>`).join('')}</table>
@@ -1017,7 +1041,7 @@ class GameUI {
         ${st.tanker ? '<div class="muted" style="font-size:12px">⛽ Tanker: each turn it tops up your other fleets here, keeping enough fuel to get home.</div>' : ''}</td></tr>
       <tr><td>Cargo</td><td>${f.cargo.colonists} kT colonists (${fmt(f.cargo.colonists * 100)}), ${f.cargo.minerals.map((m, i) => `${m} ${catalog.minerals[i]}`).join(', ')} — ${f.cargo.colonists + f.cargo.minerals.reduce((a, b) => a + b, 0)}/${st.cargoCap} kT</td></tr>
       <tr><td>Combat</td><td>${st.damage} damage${st.range ? `, range ${st.range}` : ''} · ${fmt(st.armor)} armor · ${st.shield} shields · battle speed ${st.speed}</td></tr>
-      <tr><td>Scanner</td><td>${st.scan} ly${st.canColonize ? ' · can colonize' : ''}</td></tr>
+      <tr><td>Scanner</td><td>${st.scan} ly <span class="muted">· detects fleets to ${st.scan * DETECT_MULT} ly</span>${st.canColonize ? ' · can colonize' : ''}</td></tr>
       ${st.blight ? `<tr><td>Bio-weapons</td><td><span class="bad">☣ Blight ${st.blight} a turn</span><div class="muted" style="font-size:12px">Park over an enemy colony: each turn its environment moves ${st.blight} point${st.blight === 1 ? '' : 's'} away from its owner's ideal (half while it has planetary defenses). The owner can terraform it back.</div></td></tr>` : ''}
       ${st.dock ? '<tr><td>Dock kit</td><td><span class="good">⚓ Can deploy an orbital dock</span><div class="muted" style="font-size:12px">Give a waypoint at an asteroid, unclaimed world or our own planet the Build station task, or add it to our mining station there. The dock refuels our fleets and builds ships. One ship is used up.</div></td></tr>' : ''}
       ${st.station ? '<tr><td>Station kit</td><td><span class="good">🛰 Can deploy a mining station</span><div class="muted" style="font-size:12px">Give a waypoint at an asteroid, unclaimed world or our own planet the Build station task. One ship is used up.</div></td></tr>' : ''}
@@ -1674,6 +1698,9 @@ function compSummary(c) {
   }
   return '';
 }
+
+// Scanners detect fleets (as contacts) out to this multiple of their range.
+const DETECT_MULT = 2;
 
 // Rock offsets for drawing asteroid fields: [dx, dy, radius].
 const ASTEROID_ROCKS = [[-4, -1, 1.8], [2, -3, 1.4], [4, 2, 2], [-1, 3, 1.3], [0, 0, 1.1], [-5, 4, 1]];

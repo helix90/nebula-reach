@@ -97,7 +97,9 @@ type Player struct {
 	// Sighted holds the armed enemy fleets near our worlds at the end of the
 	// last turn, so each approach is reported once.
 	Sighted []int `json:"sighted,omitempty"`
-	Score   int   `json:"score"`
+	// Contacts are fleets already reported at detection range.
+	Contacts []int `json:"contacts,omitempty"`
+	Score    int   `json:"score"`
 }
 
 type QueueItem struct {

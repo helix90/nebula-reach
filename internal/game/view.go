@@ -75,6 +75,10 @@ type FleetView struct {
 	// Move is last turn's movement (x, y): heading and speed, never the
 	// destination.
 	Move *[2]float64 `json:"move,omitempty"`
+	// Contact marks a fleet detected beyond scanner range: Ships is then the
+	// low end of ShipsApprox, and its ships are unknown.
+	Contact     bool   `json:"contact,omitempty"`
+	ShipsApprox string `json:"shipsApprox,omitempty"`
 }
 
 type DesignView struct {
@@ -303,7 +307,8 @@ func (g *Game) ViewFor(p *Player) GameView {
 	}
 	for _, f := range g.Fleets {
 		own := f.Owner == p.ID
-		if !own && !inRange(sc, f.X, f.Y) {
+		scanned := own || inRange(sc, f.X, f.Y)
+		if !scanned && !inDetect(sc, f.X, f.Y) {
 			continue
 		}
 		owner := g.Players[f.Owner]
@@ -314,6 +319,14 @@ func (g *Game) ViewFor(p *Player) GameView {
 		}
 		if pl := g.PlanetAt(f.X, f.Y); pl != nil {
 			fv.PlanetID = pl.ID
+		}
+		if !scanned {
+			// Detected but not scanned: owner, rough size and heading only.
+			fv.Contact = true
+			fv.ShipsApprox, fv.Ships = ShipsEstimate(f.ShipCount())
+			fv.Name = g.FleetLabel(f, p.ID)
+			v.Fleets = append(v.Fleets, fv)
+			continue
 		}
 		fs := g.FleetStats(f)
 		fv.Mass = fs.Mass

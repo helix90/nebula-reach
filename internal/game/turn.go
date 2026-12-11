@@ -983,6 +983,37 @@ func (g *Game) scanners(p *Player) [][3]float64 {
 	return out
 }
 
+// DetectMult is how much farther than its scanner range a scanner detects
+// fleets: far enough to see them as contacts (owner, rough size, heading),
+// not to identify their ships.
+const DetectMult = 2
+
+// inDetect reports whether (x, y) is within detection range of a scanner.
+func inDetect(sc [][3]float64, x, y float64) bool {
+	for _, s := range sc {
+		if dist(s[0], s[1], x, y) <= s[2]*DetectMult+0.01 {
+			return true
+		}
+	}
+	return false
+}
+
+// ShipsEstimate is how a contact's size reads at detection range: a band,
+// and its lower bound.
+func ShipsEstimate(n int) (string, int) {
+	for _, b := range []struct {
+		lo, hi int
+	}{{1, 1}, {2, 4}, {5, 9}, {10, 19}, {20, 49}} {
+		if n <= b.hi {
+			if b.lo == b.hi {
+				return fmt.Sprint(b.lo), b.lo
+			}
+			return fmt.Sprintf("%d–%d", b.lo, b.hi), b.lo
+		}
+	}
+	return "50+", 50
+}
+
 func inRange(sc [][3]float64, x, y float64) bool {
 	for _, s := range sc {
 		if dist(s[0], s[1], x, y) <= s[2]+0.01 {
@@ -1520,7 +1551,51 @@ func (g *Game) reportSightings() {
 			p.Message(fmt.Sprintf("Enemy sighted: %s (%d armed ship%s) %s.", g.FleetLabel(f, p.ID), ships, plural(ships), where))
 		}
 		p.Sighted = now
+		g.reportContacts(p)
 	}
+}
+
+// reportContacts gives early warning of armed fleets detected beyond
+// scanner range but within twice the threat range of our worlds, once per
+// approach. Their ships stay unknown until they are scanned.
+func (g *Game) reportContacts(p *Player) {
+	sc := g.scanners(p)
+	was := map[int]bool{}
+	for _, id := range p.Contacts {
+		was[id] = true
+	}
+	var now []int
+	for _, f := range g.Fleets {
+		if f.Owner == p.ID || inRange(sc, f.X, f.Y) || !inDetect(sc, f.X, f.Y) || g.FleetStats(f).Damage == 0 {
+			continue
+		}
+		pl := g.aiNearestOwn(p, f.X, f.Y)
+		if pl == nil {
+			continue
+		}
+		d := dist(f.X, f.Y, pl.X, pl.Y)
+		if d > threatRange*DetectMult {
+			continue
+		}
+		now = append(now, f.ID)
+		if was[f.ID] {
+			continue
+		}
+		size, _ := ShipsEstimate(f.ShipCount())
+		move := "holding position"
+		if f.Move != ([2]float64{}) {
+			move = "heading " + compass(f.Move[0], f.Move[1])
+		}
+		p.Message(fmt.Sprintf("Contact: %s (%s ship%s, unidentified) detected %.0f ly from %s, %s.",
+			g.FleetLabel(f, p.ID), size, plural(f.ShipCount()), d, pl.Name, move))
+	}
+	p.Contacts = now
+}
+
+// compass names the direction of (dx, dy) on the map, where y grows south.
+func compass(dx, dy float64) string {
+	dirs := []string{"east", "southeast", "south", "southwest", "west", "northwest", "north", "northeast"}
+	return dirs[(int(math.Round(math.Atan2(dy, dx)/(math.Pi/4)))+8)%8]
 }
 
 // sortedKeys returns a map's int keys in order, for deterministic turns.
