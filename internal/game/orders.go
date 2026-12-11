@@ -251,9 +251,19 @@ func (g *Game) SetWaypoints(p *Player, fleetID int, wps []Waypoint) error {
 	if len(wps) > 20 {
 		return errors.New("too many waypoints")
 	}
+	sc := g.scanners(p)
 	for i := range wps {
 		w := &wps[i]
-		if pl := g.Planet(w.PlanetID); pl != nil {
+		if w.FleetID != 0 {
+			t := g.Fleet(w.FleetID)
+			if t == nil || t.ShipCount() == 0 || t.ID == f.ID || (t.Owner != p.ID && !inDetect(sc, t.X, t.Y)) {
+				return errors.New("that fleet can't be tracked")
+			}
+			if w.Task != TaskNone {
+				return errors.New("a fleet waypoint can't have a task")
+			}
+			w.X, w.Y, w.PlanetID = t.X, t.Y, -1
+		} else if pl := g.Planet(w.PlanetID); pl != nil {
 			w.X, w.Y = pl.X, pl.Y
 		} else {
 			w.PlanetID = -1

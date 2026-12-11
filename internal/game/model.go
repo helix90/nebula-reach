@@ -188,6 +188,9 @@ type Waypoint struct {
 	// Mineral picks what a load task takes: 0 = all minerals, 1-3 = only
 	// that mineral.
 	Mineral int `json:"mineral,omitempty"`
+	// FleetID makes the waypoint another fleet: the fleet chases it each
+	// turn (X, Y follow it) until it is caught, destroyed or lost.
+	FleetID int `json:"fleetId,omitempty"`
 }
 
 type Fleet struct {

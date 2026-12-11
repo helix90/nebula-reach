@@ -84,60 +84,191 @@ func (g *Game) moveFleets() {
 }
 
 func (g *Game) moveFleetsStep() {
+	// Which fleets each empire can track this turn: what it saw at the start
+	// of the turn, inside detection range.
+	sc := map[int][][3]float64{}
+	tracks := func(owner int, t *Fleet) bool {
+		if t.Owner == owner {
+			return true
+		}
+		s, ok := sc[owner]
+		if !ok {
+			s = g.scanners(g.Players[owner])
+			sc[owner] = s
+		}
+		return inDetect(s, t.X, t.Y)
+	}
+	starts := map[*Fleet][2]float64{}
+	for _, f := range g.Fleets {
+		starts[f] = [2]float64{f.X, f.Y}
+	}
+	// Chasers move after everyone else, so they can steer for where their
+	// target actually went.
+	var chasers, movers []*Fleet
 	for _, f := range g.Fleets {
 		if len(f.Waypoints) == 0 {
 			continue
 		}
-		if f.Mining && f.Repeat {
-			if site := g.Planet(f.MineSite); site != nil && dist(f.X, f.Y, site.X, site.Y) < 0.01 {
-				continue // mining until the hold is full
+		if wp := &f.Waypoints[0]; wp.FleetID != 0 {
+			t := g.Fleet(wp.FleetID)
+			if t != nil && t.ShipCount() > 0 && tracks(f.Owner, t) {
+				chasers = append(chasers, f)
+				continue
 			}
+			if t != nil && t.ShipCount() > 0 {
+				g.Players[f.Owner].Message(fmt.Sprintf("%s lost track of %s and is heading for its last known position.",
+					f.Name, g.FleetLabel(t, f.Owner)))
+			}
+			wp.FleetID = 0
+		}
+		movers = append(movers, f)
+	}
+	for _, f := range movers {
+		g.moveFleet(f)
+	}
+	g.chase(chasers, starts)
+}
+
+// chase moves fleets whose first waypoint is another fleet. A chaser that
+// can reach a point on its target's path this turn catches it there: both
+// stop and fight. Otherwise it steers for where the target is heading,
+// judged from the target's last move.
+func (g *Game) chase(chasers []*Fleet, starts map[*Fleet][2]float64) {
+	caught := map[*Fleet]bool{}
+	for _, f := range chasers {
+		if caught[f] {
+			continue // intercepted before it could move
 		}
 		wp := &f.Waypoints[0]
-		if pl := g.Planet(wp.PlanetID); pl != nil {
-			wp.X, wp.Y = pl.X, pl.Y
+		t := g.Fleet(wp.FleetID)
+		owner := g.Players[f.Owner]
+		ex, ey := t.X, t.Y // where the target is now
+		sx, sy := starts[t][0], starts[t][1]
+		if caught[t] || t.Owner == f.Owner {
+			sx, sy = ex, ey // already stopped (or a friend we just follow)
 		}
-		d := dist(f.X, f.Y, wp.X, wp.Y)
-		if d < 0.01 {
-			continue // already here; arrival task will run
-		}
-		fs := g.FleetStats(f)
-		warp := wp.Warp
-		if warp < 1 {
-			warp = fs.IdealWarp
-		}
-		if warp > fs.MaxWarp {
-			warp = fs.MaxWarp
-		}
-		if warp < 1 {
-			warp = 1
-		}
-		// Drop warp until we can afford the fuel for this turn's leg.
-		for warp > 1 {
-			leg := math.Min(d, float64(warp*warp))
-			if fs.FuelUse[warp]*leg <= f.Fuel+0.0001 {
+		warp, reach := g.planLeg(f, wp, dist(f.X, f.Y, ex, ey))
+		// Earliest moment (fraction of the turn) at which the chaser can be
+		// where the target is.
+		hit := -1.0
+		for i := 0; i <= 100; i++ {
+			k := float64(i) / 100
+			px, py := sx+(ex-sx)*k, sy+(ey-sy)*k
+			if dist(f.X, f.Y, px, py) <= reach*k+0.01 {
+				hit = k
 				break
 			}
-			warp--
 		}
-		leg := math.Min(d, float64(warp*warp))
-		f.Fuel -= fs.FuelUse[warp] * leg
-		if f.Fuel < 0 {
-			f.Fuel = 0
-		}
-		if leg >= d {
-			f.X, f.Y = wp.X, wp.Y
-		} else {
-			f.X += (wp.X - f.X) / d * leg
-			f.Y += (wp.Y - f.Y) / d * leg
-		}
-		if warp < wp.Warp && wp.Warp > 0 {
-			msg := fmt.Sprintf("%s is low on fuel and slowed to warp %d.", f.Name, warp)
-			if warp == 1 {
-				msg = fmt.Sprintf("%s is out of fuel and drifting at warp 1. Refuel at one of our planets.", f.Name)
+		if hit >= 0 {
+			mx, my := sx+(ex-sx)*hit, sy+(ey-sy)*hit
+			if mx != ex || my != ey {
+				// Stop the target short where we caught it; it gets back the
+				// fuel for the rest of its leg.
+				ts := g.FleetStats(t)
+				back := dist(mx, my, ex, ey)
+				if tw := len(t.Waypoints); tw > 0 && !ts.Ramscoop {
+					w := t.Waypoints[0].Warp
+					if w < 1 || w > ts.MaxWarp {
+						w = ts.IdealWarp
+					}
+					t.Fuel = math.Min(float64(ts.FuelCap), t.Fuel+ts.FuelUse[w]*back)
+				}
+				t.X, t.Y = mx, my
 			}
-			g.Players[f.Owner].Message(msg)
+			if t.Owner != f.Owner {
+				caught[t] = true
+				owner.Message(fmt.Sprintf("%s intercepted %s.", f.Name, g.FleetLabel(t, f.Owner)))
+				g.Players[t.Owner].Message(fmt.Sprintf("%s was intercepted by %s.", t.Name, g.FleetLabel(f, t.Owner)))
+			}
+			g.spendLeg(f, wp, warp, dist(f.X, f.Y, mx, my))
+			f.X, f.Y = mx, my
+			wp.X, wp.Y = mx, my
+			continue
 		}
+		// Not in reach this turn: lead the target along its course.
+		vx, vy := ex-sx, ey-sy
+		ax, ay := ex, ey
+		for n := 1; n <= 10; n++ {
+			px, py := ex+vx*float64(n), ey+vy*float64(n)
+			if dist(f.X, f.Y, px, py) <= reach*float64(n+1) {
+				ax, ay = px, py
+				break
+			}
+		}
+		d := dist(f.X, f.Y, ax, ay)
+		leg := math.Min(d, reach)
+		g.spendLeg(f, wp, warp, leg)
+		if d > 0 {
+			f.X += (ax - f.X) / d * leg
+			f.Y += (ay - f.Y) / d * leg
+		}
+		wp.X, wp.Y = ex, ey
+	}
+}
+
+// planLeg picks the warp for a leg of length d toward wp, dropping it until
+// the fleet can afford the fuel, and returns how far it can go this turn.
+func (g *Game) planLeg(f *Fleet, wp *Waypoint, d float64) (int, float64) {
+	fs := g.FleetStats(f)
+	warp := wp.Warp
+	if warp < 1 {
+		warp = fs.IdealWarp
+	}
+	if warp > fs.MaxWarp {
+		warp = fs.MaxWarp
+	}
+	if warp < 1 {
+		warp = 1
+	}
+	for warp > 1 {
+		leg := math.Min(d, float64(warp*warp))
+		if fs.FuelUse[warp]*leg <= f.Fuel+0.0001 {
+			break
+		}
+		warp--
+	}
+	return warp, float64(warp * warp)
+}
+
+// spendLeg burns the fuel for a leg and warns when fuel forced a slowdown.
+func (g *Game) spendLeg(f *Fleet, wp *Waypoint, warp int, leg float64) {
+	fs := g.FleetStats(f)
+	f.Fuel -= fs.FuelUse[warp] * leg
+	if f.Fuel < 0 {
+		f.Fuel = 0
+	}
+	if warp < wp.Warp && wp.Warp > 0 {
+		msg := fmt.Sprintf("%s is low on fuel and slowed to warp %d.", f.Name, warp)
+		if warp == 1 {
+			msg = fmt.Sprintf("%s is out of fuel and drifting at warp 1. Refuel at one of our planets.", f.Name)
+		}
+		g.Players[f.Owner].Message(msg)
+	}
+}
+
+// moveFleet moves a fleet along its first waypoint for one turn.
+func (g *Game) moveFleet(f *Fleet) {
+	if f.Mining && f.Repeat {
+		if site := g.Planet(f.MineSite); site != nil && dist(f.X, f.Y, site.X, site.Y) < 0.01 {
+			return // mining until the hold is full
+		}
+	}
+	wp := &f.Waypoints[0]
+	if pl := g.Planet(wp.PlanetID); pl != nil {
+		wp.X, wp.Y = pl.X, pl.Y
+	}
+	d := dist(f.X, f.Y, wp.X, wp.Y)
+	if d < 0.01 {
+		return // already here; arrival task will run
+	}
+	warp, reach := g.planLeg(f, wp, d)
+	leg := math.Min(d, reach)
+	g.spendLeg(f, wp, warp, leg)
+	if leg >= d {
+		f.X, f.Y = wp.X, wp.Y
+	} else {
+		f.X += (wp.X - f.X) / d * leg
+		f.Y += (wp.Y - f.Y) / d * leg
 	}
 }
 
@@ -226,6 +357,14 @@ func (g *Game) arrivalTasks() {
 			continue
 		}
 		wp := f.Waypoints[0]
+		if wp.FleetID != 0 {
+			// A chase lasts until the target is gone.
+			if t := g.Fleet(wp.FleetID); t == nil || t.ShipCount() == 0 {
+				f.Waypoints = f.Waypoints[1:]
+				g.Players[f.Owner].Message(fmt.Sprintf("%s: its target is destroyed or gone, so the chase is over.", f.Name))
+			}
+			continue
+		}
 		if dist(f.X, f.Y, wp.X, wp.Y) > 0.01 {
 			continue
 		}

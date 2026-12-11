@@ -581,7 +581,10 @@ class GameUI {
     if (selFleet && selFleet.own && (this.wpMode || e.shiftKey)) {
       let wp;
       const fs = selFleet.stats;
-      if (hit && hit.type === 'planet') {
+      const target = this.foreignTarget(hit);
+      if (target) {
+        wp = { x: target.x, y: target.y, planetId: -1, warp: fs.idealWarp, task: '', fleetId: target.id };
+      } else if (hit && hit.type === 'planet') {
         const p = this.planet(hit.id);
         wp = { x: p.x, y: p.y, planetId: p.id, warp: fs.idealWarp, task: '' };
       } else {
@@ -642,7 +645,8 @@ class GameUI {
     for (const f of v.fleets) {
       if (!f.own || !f.waypoints || !f.waypoints.length) continue;
       const selected = this.sel && this.sel.type === 'fleet' && this.sel.id === f.id;
-      ctx.strokeStyle = selected ? 'rgba(233,162,59,.9)' : 'rgba(95,212,196,.35)';
+      const chasing = !!f.waypoints[0].fleetId;
+      ctx.strokeStyle = chasing ? (selected ? 'rgba(240,96,96,.95)' : 'rgba(240,96,96,.5)') : selected ? 'rgba(233,162,59,.9)' : 'rgba(95,212,196,.35)';
       ctx.lineWidth = selected ? 1.5 : 1;
       ctx.setLineDash([5, 4]);
       ctx.beginPath();
@@ -778,8 +782,8 @@ class GameUI {
         ctx.beginPath(); ctx.arc(x, y, 13, 0, Math.PI * 2); ctx.stroke(); ctx.lineWidth = 1;
       }
     }
-    $('#map-hint').textContent = this.wpMode ? 'Click planets or space to add waypoints. Esc to finish.' :
-      (this.sel && this.sel.type === 'fleet' && this.fleet(this.sel.id)?.own ? 'Shift+click to add a waypoint.' : '');
+    $('#map-hint').textContent = this.wpMode ? 'Click planets or space to add waypoints, or an enemy fleet to intercept it. Esc to finish.' :
+      (this.sel && this.sel.type === 'fleet' && this.fleet(this.sel.id)?.own ? 'Shift+click to add a waypoint, or Shift+click an enemy fleet to intercept it.' : '');
   }
 
   // ---------- side panel ----------
@@ -822,7 +826,7 @@ class GameUI {
       ${g.own ? 'Our fleets' : `${esc(owner.name)} fleets`} ${where}</h3>
       <p class="muted">${g.fleets.length} fleets, ${g.fleets.some((f) => f.contact) ? 'at least ' : ''}${fmt(g.ships)} ships${g.own ? ` (${armed} armed)` : ''}. Click one to select it.</p>
       <table class="grid"><tr><th>Fleet</th><th>Ships</th>${g.own ? '<th>Orders</th>' : '<th>Movement</th>'}</tr>
-      ${g.fleets.map((f) => `<tr class="clickable" data-pick="${f.id}"><td>${esc(f.name)}${f.contact ? ' <span class="muted">(contact)</span>' : ''}</td><td>${f.contact ? f.shipsApprox : f.ships}</td>${g.own ? `<td class="muted" style="font-size:12px">${f.waypoints && f.waypoints.length ? `→ ${esc(f.waypoints[f.waypoints.length - 1].planetId >= 0 ? this.planet(f.waypoints[f.waypoints.length - 1].planetId).name : 'deep space')}${f.repeat ? ' ↻' : ''}` : 'holding'}</td>` : `<td class="muted" style="font-size:12px">${this.heading(f)}</td>`}</tr>`).join('')}</table>`;
+      ${g.fleets.map((f) => `<tr class="clickable" data-pick="${f.id}"><td>${esc(f.name)}${f.contact ? ' <span class="muted">(contact)</span>' : ''}</td><td>${f.contact ? f.shipsApprox : f.ships}</td>${g.own ? `<td class="muted" style="font-size:12px">${f.waypoints && f.waypoints.length ? (f.waypoints[0].fleetId ? this.wpName(f.waypoints[0]) : `→ ${esc(f.waypoints[f.waypoints.length - 1].planetId >= 0 ? this.planet(f.waypoints[f.waypoints.length - 1].planetId).name : 'deep space')}${f.repeat ? ' ↻' : ''}`) : 'holding'}</td>` : `<td class="muted" style="font-size:12px">${this.heading(f)}</td>`}</tr>`).join('')}</table>`;
     const lead = g.fleets.reduce((x, y) => (y.ships > x.ships ? y : x));
     if (g.own) h += `<p><button id="g-merge" class="primary">Merge all ${g.fleets.length} into ${esc(lead.name)}</button></p>`;
     el.innerHTML = h;
@@ -1004,6 +1008,47 @@ class GameUI {
     };
   }
 
+  // foreignTarget returns the foreign fleet a map hit points at (the largest
+  // one of a group), or null.
+  foreignTarget(hit) {
+    if (!hit) return null;
+    let fl = [];
+    if (hit.type === 'fleet') fl = [this.fleet(hit.id)];
+    else if (hit.type === 'group') fl = (this.fleetGroups().find((g) => g.key === hit.key) || { fleets: [] }).fleets;
+    fl = fl.filter((f) => f && !f.own).sort((a, b) => b.ships - a.ships);
+    return fl[0] || null;
+  }
+
+  // interceptHtml offers our armed fleets to chase a foreign fleet.
+  interceptHtml(f) {
+    const mine = this.view.fleets.filter((o) => o.own && o.stats && o.stats.damage > 0)
+      .map((o) => ({ o, d: Math.hypot(o.x - f.x, o.y - f.y) })).sort((a, b) => a.d - b.d);
+    if (!mine.length) return '';
+    const chasing = mine.filter(({ o }) => o.waypoints && o.waypoints.length && o.waypoints[0].fleetId === f.id);
+    return `<h4>Intercept</h4>${chasing.length ? `<p style="font-size:12px">🎯 Chased by ${chasing.map(({ o }) => esc(o.name)).join(', ')}</p>` : ''}
+      <div class="row"><select id="ic-fleet">${mine.map(({ o, d }) => `<option value="${o.id}">${esc(o.name)} (${o.ships} ship${o.ships === 1 ? '' : 's'}, ${d.toFixed(0)} ly, ~${Math.max(1, Math.ceil(d / (o.stats.idealWarp * o.stats.idealWarp)))} turn${Math.ceil(d / (o.stats.idealWarp * o.stats.idealWarp)) > 1 ? 's' : ''})</option>`).join('')}</select>
+      <button id="ic-go" class="primary small">🎯 Intercept</button></div>
+      <p class="muted" style="font-size:12px">Replaces that fleet's orders. It tracks this fleet each turn, steering for where it is heading, and fights it when it catches up. If the target leaves detection range, the chaser heads for its last known position. Tip: with one of your fleets selected, Shift+click an enemy fleet.</p>`;
+  }
+
+  bindIntercept(el, f) {
+    const go = $('#ic-go', el);
+    if (!go) return;
+    go.onclick = () => {
+      const o = this.fleet(+$('#ic-fleet', el).value);
+      if (!o) return;
+      this.act('PUT', `/fleets/${o.id}/waypoints`, { waypoints: [{ x: f.x, y: f.y, planetId: -1, warp: o.stats.idealWarp, task: '', fleetId: f.id }] }, `${o.name} will intercept ${f.name}`);
+    };
+  }
+
+  wpName(w) {
+    if (w.fleetId) {
+      const t = this.fleet(w.fleetId);
+      return `🎯 ${t ? esc(t.name) : `fleet #${w.fleetId} <span class="muted">(out of contact)</span>`}`;
+    }
+    return w.planetId >= 0 ? esc(this.planet(w.planetId).name) : `Space (${w.x.toFixed(0)}, ${w.y.toFixed(0)})`;
+  }
+
   panelFleet(el, f) {
     const v = this.view;
     const owner = v.players[f.owner];
@@ -1016,8 +1061,10 @@ class GameUI {
         <tr><td>Size</td><td>${f.shipsApprox} ship${f.shipsApprox === '1' ? '' : 's'}</td></tr>
         <tr><td>Ships</td><td class="muted">Unknown</td></tr></table>
         <p class="muted" style="font-size:12px">📡 A contact: detected beyond scanner range, so only its owner, rough size and heading are known. Bring a scanner within range to identify its ships.</p>`;
+      h += this.interceptHtml(f);
       el.innerHTML = h;
       this.bindPlanetLinks(el);
+      this.bindIntercept(el, f);
       return;
     }
     if (!f.own) {
@@ -1025,8 +1072,10 @@ class GameUI {
       h += `<h4>Ships</h4><table class="grid">${f.stacks.map((s) => `<tr><td>${esc(s.name)}</td><td>× ${s.count}</td></tr>`).join('')}</table>
         <p class="muted">Owner: <span style="color:${owner.color}">${esc(owner.name)}</span> · Mass ${fmt(f.mass)} kT</p>
         <p class="muted" style="font-size:12px">Heading and speed come from its movement last turn; its orders are unknown.</p>`;
+      h += this.interceptHtml(f);
       el.innerHTML = h;
       this.bindPlanetLinks(el);
+      this.bindIntercept(el, f);
       return;
     }
     const st = f.stats;
@@ -1057,7 +1106,7 @@ class GameUI {
     h += wps.length ? wps.map((w, i) => {
       const d = Math.hypot(w.x - px, w.y - py); px = w.x; py = w.y;
       total += Math.ceil(d / (w.warp * w.warp) || 0);
-      const name = w.planetId >= 0 ? esc(this.planet(w.planetId).name) : `Space (${w.x.toFixed(0)}, ${w.y.toFixed(0)})`;
+      const name = this.wpName(w);
       // Fuel needed for this leg; fleets refuel on reaching one of our planets.
       let fuelStr = '';
       if (!st.ramscoop) {
@@ -1071,7 +1120,7 @@ class GameUI {
       }
       return `<div class="wp" data-i="${i}"><span class="grow">${i + 1}. ${name} <span class="muted">${d.toFixed(0)} ly · ~${total} turn${total === 1 ? '' : 's'}${fuelStr}</span></span>
         <select data-act="warp">${Array.from({ length: st.maxWarp }, (_, k) => k + 1).map((k) => `<option ${k === w.warp ? 'selected' : ''} value="${k}">W${k}${k === st.idealWarp ? '*' : ''}</option>`).join('')}</select>
-        <select data-act="task"><option value="">No task</option><option value="colonize" ${w.task === 'colonize' ? 'selected' : ''}>Colonize</option><option value="unload" ${w.task === 'unload' ? 'selected' : ''}>Unload / invade</option>${st.cargoCap || w.task === 'load' || w.task === 'loadcol' ? ['All minerals', ...catalog.minerals].map((m, k) => `<option value="load:${k}" ${w.task === 'load' && (w.mineral || 0) === k ? 'selected' : ''}>Load ${k ? m : 'all minerals'}</option>`).join('') + `<option value="loadcol" ${w.task === 'loadcol' ? 'selected' : ''}>Load colonists</option>` : ''}${st.mining || st.cargoCap || w.task === 'mine' ? `<option value="mine" ${w.task === 'mine' ? 'selected' : ''}>Mine / collect</option>` : ''}${st.station || st.dock || w.task === 'station' ? `<option value="station" ${w.task === 'station' ? 'selected' : ''}>Build station${st.dock ? ' / dock' : ''}</option>` : ''}</select>
+        ${w.fleetId ? '<span class="muted" style="font-size:12px">intercept</span>' : `<select data-act="task"><option value="">No task</option><option value="colonize" ${w.task === 'colonize' ? 'selected' : ''}>Colonize</option><option value="unload" ${w.task === 'unload' ? 'selected' : ''}>Unload / invade</option>${st.cargoCap || w.task === 'load' || w.task === 'loadcol' ? ['All minerals', ...catalog.minerals].map((m, k) => `<option value="load:${k}" ${w.task === 'load' && (w.mineral || 0) === k ? 'selected' : ''}>Load ${k ? m : 'all minerals'}</option>`).join('') + `<option value="loadcol" ${w.task === 'loadcol' ? 'selected' : ''}>Load colonists</option>` : ''}${st.mining || st.cargoCap || w.task === 'mine' ? `<option value="mine" ${w.task === 'mine' ? 'selected' : ''}>Mine / collect</option>` : ''}${st.station || st.dock || w.task === 'station' ? `<option value="station" ${w.task === 'station' ? 'selected' : ''}>Build station${st.dock ? ' / dock' : ''}</option>` : ''}</select>`}
         <button class="small danger" data-act="del">✕</button></div>`;
     }).join('') + (f.repeat && wps.length ? `<p class="muted" style="font-size:12px">↻ then back to 1. ${esc(wps[0].planetId >= 0 ? this.planet(wps[0].planetId).name : 'the first waypoint')}, and around again.</p>` : '')
       : '<p class="muted">No orders: fleet holds position.</p>';
@@ -1120,7 +1169,7 @@ class GameUI {
     $$('.wp', el).forEach((row) => {
       const i = +row.dataset.i;
       $('[data-act=warp]', row).onchange = (e) => { const l = wps.map((w) => ({ ...w })); l[i].warp = +e.target.value; saveWps(l); };
-      $('[data-act=task]', row).onchange = (e) => {
+      if ($('[data-act=task]', row)) $('[data-act=task]', row).onchange = (e) => {
         const l = wps.map((w) => ({ ...w }));
         const [task, mineral] = e.target.value.split(':'); // "load:2" = load only the 2nd mineral
         l[i].task = task; l[i].mineral = +(mineral || 0);

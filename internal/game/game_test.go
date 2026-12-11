@@ -1836,3 +1836,91 @@ func TestBattleReportExplainsKiting(t *testing.T) {
 	t.Log(lost)
 	t.Log(won)
 }
+
+func TestInterceptFleets(t *testing.T) {
+	g := newTestGame(t, 2, 0, "large")
+	a, b := g.Players[0], g.Players[1]
+	// Find an empty patch of space, away from planets and other fleets.
+	g.Fleets = nil
+	g.Stations = nil
+	var cx, cy float64
+	for x := 100.0; x < g.Width-100 && cx == 0; x += 20 {
+		for y := 100.0; y < g.Height-100; y += 20 {
+			clear := true
+			for _, pl := range g.Planets {
+				if dist(pl.X, pl.Y, x, y) < 60 {
+					clear = false
+				}
+			}
+			if clear {
+				cx, cy = x, y
+				break
+			}
+		}
+	}
+	if cx == 0 {
+		t.Skip("no empty space on this map")
+	}
+	mk := func(p *Player, design string, x, y float64) *Fleet {
+		f := g.newFleet(p.ID, design, cx+x, cy+y)
+		f.Stacks = []Stack{{p.designByName(design).ID, 2}}
+		f.Fuel = 1000
+		return f
+	}
+
+	// Head-on: the prey flies west past the hunter, which cuts it off mid-path.
+	prey := mk(b, "Picket", 20, 0)
+	prey.Waypoints = []Waypoint{{X: cx - 200, Y: cy, PlanetID: -1, Warp: 5}}
+	hunter := mk(a, "Picket", 0, 20)
+	if err := g.SetWaypoints(a, hunter.ID, []Waypoint{{FleetID: prey.ID, Warp: 5}}); err != nil {
+		t.Fatal(err)
+	}
+	g.moveFleets()
+	if dist(prey.X, prey.Y, hunter.X, hunter.Y) > 0.01 || prey.X <= cx-5 {
+		t.Fatalf("hunter should catch the prey on its path: prey (%.1f,%.1f) hunter (%.1f,%.1f)", prey.X-cx, prey.Y-cy, hunter.X-cx, hunter.Y-cy)
+	}
+	g.resolveCombat(rand.New(rand.NewSource(1)))
+	if len(g.Battles) != 1 {
+		t.Fatalf("an interception should start a battle, got %d", len(g.Battles))
+	}
+	if !strings.Contains(strings.Join(a.Messages, "\n"), "intercepted") || !strings.Contains(strings.Join(b.Messages, "\n"), "was intercepted by") {
+		t.Errorf("messages: %v / %v", a.Messages, b.Messages)
+	}
+
+	// Tail chase: a faster hunter leads a slower target and catches it.
+	g.Fleets, g.Battles = nil, nil
+	prey = mk(b, "Picket", 0, 0)
+	prey.Waypoints = []Waypoint{{X: cx + 300, Y: cy, PlanetID: -1, Warp: 3}}
+	hunter = mk(a, "Picket", -25, 0)
+	hunter.Waypoints = []Waypoint{{FleetID: prey.ID, X: prey.X, Y: prey.Y, PlanetID: -1, Warp: 5}}
+	turns := 0
+	for ; turns < 5 && dist(prey.X, prey.Y, hunter.X, hunter.Y) > 0.01; turns++ {
+		g.moveFleets()
+	}
+	if dist(prey.X, prey.Y, hunter.X, hunter.Y) > 0.01 || turns != 2 {
+		t.Fatalf("tail chase: caught=%v after %d turns", dist(prey.X, prey.Y, hunter.X, hunter.Y) < 0.01, turns)
+	}
+	// The chase only ends once the target is gone.
+	g.arrivalTasks()
+	if len(hunter.Waypoints) != 1 {
+		t.Fatal("the chase should continue while the target lives")
+	}
+	prey.Stacks[0].Count = 0
+	g.arrivalTasks()
+	if len(hunter.Waypoints) != 0 || !strings.Contains(strings.Join(a.Messages, "\n"), "chase is over") {
+		t.Fatalf("a dead target should end the chase: %v", hunter.Waypoints)
+	}
+
+	// Out of detection range the hunter heads for the last known position.
+	g.Fleets = nil
+	prey = mk(b, "Picket", 0, 0)
+	hunter = mk(a, "Picket", -100, 0)
+	if err := g.SetWaypoints(a, hunter.ID, []Waypoint{{FleetID: prey.ID}}); err == nil {
+		t.Fatal("an undetected fleet should not be targetable")
+	}
+	hunter.Waypoints = []Waypoint{{FleetID: prey.ID, X: cx - 50, Y: cy, PlanetID: -1, Warp: 5}}
+	g.moveFleets()
+	if hunter.Waypoints[0].FleetID != 0 || hunter.X != cx-75 || !strings.Contains(strings.Join(a.Messages, "\n"), "lost track") {
+		t.Fatalf("lost target: wp %+v at %.1f", hunter.Waypoints[0], hunter.X-cx)
+	}
+}

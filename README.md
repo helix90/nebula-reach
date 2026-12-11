@@ -92,6 +92,17 @@ JavaScript client, and it runs on Fly.io.
   and again. In a repeating route, a Mine waypoint means "mine until the hold is full,
   then carry on", so *asteroid (Mine) → home (Unload) + Repeat* is a complete mining
   run.
+- **Intercepting fleets.** A waypoint can be another fleet. With one of your fleets
+  selected, Shift+click an enemy fleet, or pick a chaser under **🎯 Intercept** on the
+  enemy fleet's panel. Contacts in detection range count too. Chasers move after
+  everyone else:
+  - If a chaser can reach a point on its target's path during the turn, it catches
+    the target there. Both stop and fight, even in deep space, and the target's
+    owner is told it was intercepted.
+  - Otherwise the chaser steers for where the target is heading, judged from its
+    last move.
+  - The chase lasts until the target is destroyed or disbanded. If the target
+    leaves detection range, the chaser heads for its last known position.
 - **Load tasks.**
   - **Load minerals** fills the hold at one of your worlds, or from your station's
     storage at a remote site. It takes all minerals, or just Ferrite, Silicor or
