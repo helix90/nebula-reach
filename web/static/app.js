@@ -790,7 +790,7 @@ class GameUI {
   renderPanel() {
     $$('.tabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === this.tab));
     const el = $('#panel');
-    const fn = { select: this.panelSelect, empire: this.panelEmpire, research: this.panelResearch, designs: this.panelDesigns, messages: this.panelMessages, scores: this.panelScores }[this.tab];
+    const fn = { select: this.panelSelect, empire: this.panelEmpire, fleets: this.panelFleets, research: this.panelResearch, designs: this.panelDesigns, messages: this.panelMessages, scores: this.panelScores }[this.tab];
     const scroll = el.scrollTop;
     fn.call(this, el);
     el.scrollTop = scroll;
@@ -1240,14 +1240,166 @@ class GameUI {
         ${stations.map((st) => `<tr class="clickable" data-planet="${st.planetId}"><td>${st.dock ? '⚓ ' : ''}${esc(st.name)}${st.dock && st.queue && st.queue.length ? ` <span class="muted">(building)</span>` : ''}</td><td>${st.yield.reduce((a, b) => a + b, 0)} kT</td>
           <td>${this.planet(st.planetId).owner === this.me.id ? '—' : `${st.stock.reduce((a, b) => a + b, 0)}/${st.cap}`}</td><td>${st.armor}/${st.maxArmor}</td><td title="${STATION_DRILLS[st.drillTier || 0]} drills, ${st.storageLevel || 0} storage bays">D${(st.drillTier || 0) + 1} S${st.storageLevel || 0}${st.upgrade ? ' 🔧' : ''}</td></tr>`).join('')}</table>`;
     }
-    h += `<h4>Fleets (${fleets.length})</h4><table class="grid"><tr><th>Name</th><th>Ships</th><th>Location</th></tr>
-      ${fleets.map((f) => `<tr class="clickable" data-fl="${f.id}"><td>${esc(f.name)}</td><td>${f.ships}</td><td>${f.planetId >= 0 ? esc(this.planet(f.planetId).name) : 'Deep space'}${f.waypoints && f.waypoints.length ? (f.repeat ? ' ↻' : ' →') : ''}</td></tr>`).join('')}</table>`;
+    const ships = fleets.reduce((n, f) => n + f.ships, 0);
+    const war = fleets.filter((f) => f.stats && f.stats.damage > 0).length;
+    h += `<h4>Fleets (${fleets.length})</h4><p>${fmt(ships)} ship${ships === 1 ? '' : 's'} in ${fleets.length} fleet${fleets.length === 1 ? '' : 's'}, ${war} of them armed.
+      <button class="small" id="e-fleets">Manage fleets →</button></p>`;
     el.innerHTML = h;
     this.bindPlanetLinks(el);
-    $$('[data-fl]', el).forEach((r) => (r.onclick = () => {
+    $('#e-fleets', el).onclick = () => { this.tab = 'fleets'; this.renderPanel(); };
+  }
+
+  // fleetRole sorts a fleet into one broad job, from what its ships can do.
+  fleetRole(f) {
+    const st = f.stats || {};
+    if (st.damage > 0) return 'war';
+    if (st.canColonize) return 'colony';
+    if (st.mining > 0) return 'mining';
+    if (st.station || st.dock) return 'station';
+    if (st.tanker) return 'tanker';
+    if (st.cargoCap > 0) return 'cargo';
+    return 'scout';
+  }
+
+  // fleetOrders describes what an own fleet is doing, and when it gets there.
+  fleetOrders(f) {
+    const wps = f.waypoints || [];
+    if (wps.length && wps[0].fleetId) return { key: 'chase', text: this.wpName(wps[0]) };
+    if (f.mining) return { key: 'mining', text: `⛏ Mining${this.planet(f.mineSite || 0) ? ` at ${esc(this.planet(f.mineSite || 0).name)}` : ''}` };
+    if (!wps.length) return { key: 'idle', text: '<span class="muted">Holding</span>' };
+    let px = f.x, py = f.y, turns = 0;
+    for (const w of wps) { turns += Math.ceil(Math.hypot(w.x - px, w.y - py) / Math.max(1, w.warp * w.warp)); px = w.x; py = w.y; }
+    const last = wps[wps.length - 1];
+    const dest = last.planetId >= 0 ? esc(this.planet(last.planetId).name) : 'deep space';
+    return { key: 'moving', text: `→ ${dest}${f.repeat ? ' ↻' : ` <span class="muted">${turns ? `${turns} turn${turns === 1 ? '' : 's'}` : 'here'}</span>`}` };
+  }
+
+  get fleetUI() {
+    if (!this._fleetUI) this._fleetUI = { q: '', role: 'all', status: 'all', design: 0, sort: 'name', picked: new Set() };
+    return this._fleetUI;
+  }
+
+  // panelFleets lists every fleet we own, with filters, sorting and orders
+  // for several fleets at once, plus a count of our ships by design.
+  panelFleets(el) {
+    const v = this.view, ui = this.fleetUI;
+    const all = v.fleets.filter((f) => f.own);
+    const ids = new Set(all.map((f) => f.id));
+    for (const id of [...ui.picked]) if (!ids.has(id)) ui.picked.delete(id);
+    const ROLES = { war: '⚔ Warships', colony: '🌱 Colony', mining: '⛏ Mining', station: '🛰 Station kits', tanker: '⛽ Tankers', cargo: '📦 Cargo', scout: '🔭 Scouts & other' };
+    const icon = (r) => ROLES[r].split(' ')[0];
+    const fuelPct = (f) => (f.stats.ramscoop || !f.stats.fuelCap ? 1 : Math.min(1, f.fuel / f.stats.fuelCap));
+    const count = (pred) => all.filter(pred).length;
+    const roleCount = {};
+    for (const f of all) roleCount[this.fleetRole(f)] = (roleCount[this.fleetRole(f)] || 0) + 1;
+    const q = ui.q.trim().toLowerCase();
+    const where = (f) => (f.planetId >= 0 ? this.planet(f.planetId).name : `Space (${f.x.toFixed(0)}, ${f.y.toFixed(0)})`);
+    let list = all.filter((f) => (ui.role === 'all' || this.fleetRole(f) === ui.role)
+      && (ui.status === 'all' || (ui.status === 'lowfuel' ? fuelPct(f) < 0.25 : this.fleetOrders(f).key === ui.status))
+      && (!ui.design || f.stacks.some((s) => s.designId === ui.design))
+      && (!q || f.name.toLowerCase().includes(q) || where(f).toLowerCase().includes(q) || f.stacks.some((s) => s.name.toLowerCase().includes(q))));
+    const sorters = {
+      name: (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }),
+      ships: (a, b) => b.ships - a.ships,
+      power: (a, b) => (b.stats.damage - a.stats.damage) || (b.ships - a.ships),
+      where: (a, b) => where(a).localeCompare(where(b)),
+      fuel: (a, b) => fuelPct(a) - fuelPct(b),
+      orders: (a, b) => this.fleetOrders(a).key.localeCompare(this.fleetOrders(b).key),
+    };
+    list.sort(sorters[ui.sort] || sorters.name);
+    const ships = all.reduce((n, f) => n + f.ships, 0);
+    const sortTh = (key, label) => `<th class="clickable" data-sort="${key}">${label}${ui.sort === key ? ' ▾' : ''}</th>`;
+    let h = `<h3>Fleets</h3><div class="muted">${fmt(ships)} ships in ${all.length} fleets · ${count((f) => this.fleetOrders(f).key === 'idle')} holding · ${count((f) => fuelPct(f) < 0.25)} low on fuel</div>
+      <div class="row" style="margin-top:8px;gap:6px;flex-wrap:wrap">
+        <input id="fl-q" type="search" placeholder="Search name, place or design" value="${esc(ui.q)}" style="flex:1;min-width:140px">
+        <select id="fl-role"><option value="all">All roles (${all.length})</option>${Object.keys(ROLES).filter((r) => roleCount[r]).map((r) => `<option value="${r}" ${ui.role === r ? 'selected' : ''}>${ROLES[r]} (${roleCount[r]})</option>`).join('')}</select>
+        <select id="fl-status">${[['all', 'Any orders'], ['idle', 'Holding'], ['moving', 'Moving'], ['chase', 'Intercepting'], ['mining', 'Mining'], ['lowfuel', 'Low fuel']].map(([k, l]) => `<option value="${k}" ${ui.status === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
+      </div>`;
+    if (ui.design) {
+      const d = this.me.designs.find((x) => x.id === ui.design);
+      h += `<p style="font-size:12px">Showing fleets with <b>${esc(d ? d.name : 'design')}</b> <button class="small" id="fl-nodesign">✕</button></p>`;
+    }
+    h += `<table class="grid fleet-list"><tr><th><input type="checkbox" id="fl-all" ${list.length && list.every((f) => ui.picked.has(f.id)) ? 'checked' : ''}></th>
+      ${sortTh('name', 'Fleet')}${sortTh('ships', 'Ships')}${sortTh('where', 'Location')}${sortTh('orders', 'Orders')}${sortTh('fuel', 'Fuel')}</tr>
+      ${list.map((f) => {
+        const fp = fuelPct(f);
+        const fuel = f.stats.ramscoop ? '<span class="muted" title="Ramscoop: needs no fuel">∞</span>' : `<span class="${fp < 0.25 ? 'bad' : fp < 0.5 ? 'warn' : 'muted'}">${Math.round(fp * 100)}%</span>`;
+        // The ship mix, unless the name already says it (e.g. "Picket #12" of Pickets).
+        const mix = f.stacks.length === 1 && f.name.startsWith(f.stacks[0].name) ? '' : f.stacks.map((s) => `${s.count} × ${s.name}`).join(', ');
+        return `<tr data-fl="${f.id}" class="clickable${this.sel && this.sel.type === 'fleet' && this.sel.id === f.id ? ' sel' : ''}"><td><input type="checkbox" data-pick="${f.id}" ${ui.picked.has(f.id) ? 'checked' : ''}></td>
+          <td><span title="${ROLES[this.fleetRole(f)]}">${icon(this.fleetRole(f))}</span> ${esc(f.name)}${mix ? `<div class="muted" style="font-size:11px">${esc(mix)}</div>` : ''}</td>
+          <td>${f.ships}${f.stats.damage > 0 ? `<div class="muted" style="font-size:11px" title="Damage per round">⚔ ${fmt(f.stats.damage)}</div>` : ''}</td>
+          <td style="font-size:12px">${f.planetId >= 0 ? `<a href="#" data-planet="${f.planetId}">${esc(this.planet(f.planetId).name)}</a>` : `<span class="muted">${where(f)}</span>`}</td>
+          <td style="font-size:12px">${this.fleetOrders(f).text}</td><td style="font-size:12px">${fuel}</td></tr>`;
+      }).join('') || `<tr><td colspan="6" class="muted">No fleets match.</td></tr>`}</table>`;
+    // Orders for the picked fleets.
+    const picked = all.filter((f) => ui.picked.has(f.id));
+    if (picked.length) {
+      const sameSpot = picked.every((f) => Math.hypot(f.x - picked[0].x, f.y - picked[0].y) < 0.01);
+      const known = v.planets.filter((pl) => pl.name).sort((a, b) => (b.owner === this.me.id) - (a.owner === this.me.id) || a.name.localeCompare(b.name));
+      h += `<div class="project" style="margin-top:8px"><b>${picked.length} fleet${picked.length === 1 ? '' : 's'} selected</b>
+        <div class="row" style="margin-top:6px;gap:6px;flex-wrap:wrap">
+          <select id="fl-dest">${known.map((pl) => `<option value="${pl.id}">${pl.owner === this.me.id ? '● ' : ''}${esc(pl.name)}</option>`).join('')}</select>
+          <button class="small primary" id="fl-send">Send there</button>
+          <button class="small" id="fl-stop">Clear orders</button>
+          ${picked.length > 1 ? `<button class="small" id="fl-merge" ${sameSpot ? '' : 'disabled title="Only fleets at the same place can merge"'}>Merge</button>` : ''}
+          <button class="small" id="fl-none">Unselect</button></div>
+        <p class="muted" style="font-size:11px;margin:4px 0 0">Send replaces each fleet's orders with a trip at its efficient warp. ● marks our worlds.</p></div>`;
+    }
+    // Ships by design.
+    const byDesign = new Map();
+    for (const f of all) for (const s of f.stacks) {
+      const e = byDesign.get(s.designId) || { name: s.name, hull: s.hull, ships: 0, fleets: 0 };
+      e.ships += s.count; e.fleets++;
+      byDesign.set(s.designId, e);
+    }
+    h += `<h4>Ships by design</h4><table class="grid"><tr><th>Design</th><th>Ships</th><th>Fleets</th></tr>
+      ${[...byDesign].sort((a, b) => b[1].ships - a[1].ships).map(([id, e]) => `<tr class="clickable" data-design="${id}"><td>${esc(e.name)} <span class="muted">(${esc(e.hull)})</span></td><td>${e.ships}</td><td>${e.fleets}</td></tr>`).join('')}</table>
+      <p class="muted" style="font-size:11px">Click a design to list the fleets that carry it.</p>`;
+    el.innerHTML = h;
+    this.bindPlanetLinks(el);
+
+    const rerender = () => { const y = el.scrollTop; this.panelFleets(el); el.scrollTop = y; };
+    const qi = $('#fl-q', el);
+    qi.oninput = () => {
+      ui.q = qi.value;
+      const at = qi.selectionStart;
+      rerender();
+      const n = $('#fl-q', el); n.focus(); n.setSelectionRange(at, at);
+    };
+    $('#fl-role', el).onchange = (e) => { ui.role = e.target.value; rerender(); };
+    $('#fl-status', el).onchange = (e) => { ui.status = e.target.value; rerender(); };
+    if ($('#fl-nodesign', el)) $('#fl-nodesign', el).onclick = () => { ui.design = 0; rerender(); };
+    $$('[data-sort]', el).forEach((th) => (th.onclick = () => { ui.sort = th.dataset.sort; rerender(); }));
+    $('#fl-all', el).onchange = (e) => { for (const f of list) e.target.checked ? ui.picked.add(f.id) : ui.picked.delete(f.id); rerender(); };
+    $$('[data-pick]', el).forEach((cb) => {
+      cb.onclick = (e) => e.stopPropagation();
+      cb.onchange = () => { cb.checked ? ui.picked.add(+cb.dataset.pick) : ui.picked.delete(+cb.dataset.pick); rerender(); };
+    });
+    $$('tr[data-fl]', el).forEach((r) => (r.onclick = (e) => {
+      if (e.target.closest('a')) return;
       const f = this.fleet(+r.dataset.fl);
       this.sel = { type: 'fleet', id: f.id }; this.tab = 'select'; this.centerOn(f.x, f.y); this.renderPanel(); this.draw();
     }));
+    $$('[data-design]', el).forEach((r) => (r.onclick = () => { ui.design = +r.dataset.design; ui.role = 'all'; ui.status = 'all'; rerender(); el.scrollTop = 0; }));
+    const bulk = async (fn, msg) => {
+      try {
+        for (const f of picked) await fn(f);
+        toast(msg);
+      } catch (err) { toast(err.message, true); }
+      await this.refresh(false);
+    };
+    if ($('#fl-send', el)) $('#fl-send', el).onclick = () => {
+      const pl = this.planet(+$('#fl-dest', el).value);
+      bulk((f) => this.call('PUT', `/fleets/${f.id}/waypoints`, { waypoints: [{ x: pl.x, y: pl.y, planetId: pl.id, warp: f.stats.idealWarp, task: '' }] }),
+        `${picked.length} fleet${picked.length === 1 ? '' : 's'} heading for ${pl.name}`);
+    };
+    if ($('#fl-stop', el)) $('#fl-stop', el).onclick = () => bulk((f) => this.call('PUT', `/fleets/${f.id}/waypoints`, { waypoints: [] }), 'Orders cleared');
+    if ($('#fl-merge', el)) $('#fl-merge', el).onclick = () => {
+      const lead = picked.reduce((x, y) => (y.ships > x.ships ? y : x));
+      bulk((f) => (f === lead ? null : this.call('POST', `/fleets/${lead.id}/merge`, { fromId: f.id })), `Merged into ${lead.name}`).then(() => ui.picked.clear());
+    };
+    if ($('#fl-none', el)) $('#fl-none', el).onclick = () => { ui.picked.clear(); rerender(); };
   }
 
   panelResearch(el) {

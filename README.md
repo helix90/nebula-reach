@@ -92,6 +92,19 @@ JavaScript client, and it runs on Fly.io.
   and again. In a repeating route, a Mine waypoint means "mine until the hold is full,
   then carry on", so *asteroid (Mine) → home (Unload) + Repeat* is a complete mining
   run.
+- **Fleets tab.** Every fleet you own in one sortable list. Each row shows:
+  - a role icon (warships, colony, mining, station kits, tankers, cargo, scouts);
+  - its ships and damage per round;
+  - where it is and what it is doing (holding, moving with turns to arrive,
+    intercepting, mining);
+  - its fuel, with low fuel highlighted.
+
+  You can filter by role, by orders (holding, moving, intercepting, mining, low
+  fuel) and by search text that matches names, places and designs. Tick fleets to
+  send them all to a planet, clear their orders, or merge them when they share a
+  spot. **Ships by design** counts your ships per design; click a design to list
+  the fleets carrying it. Clicking a fleet selects it and centres the map on it.
+  The Empire tab keeps only a one-line summary with a link here.
 - **Intercepting fleets.** A waypoint can be another fleet. With one of your fleets
   selected, Shift+click an enemy fleet, or pick a chaser under **🎯 Intercept** on the
   enemy fleet's panel. Contacts in detection range count too. Chasers move after

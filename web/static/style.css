@@ -185,3 +185,5 @@ ul.tree li.ready > .tnode > .grow, ul.tree li.current > .tnode > .grow { color: 
 .designer .slot-head label.inline select { min-width: 0; max-width: 100%; flex: 1; font-size: 12px; }
 .msg a.msg-link { color: var(--accent); text-decoration: none; border-bottom: 1px dotted currentColor; }
 .msg a.msg-link:hover { border-bottom-style: solid; }
+.fleet-list tr.sel td { background: rgba(95,212,196,.08); }
+.fleet-list th.clickable { cursor: pointer; white-space: nowrap; }
