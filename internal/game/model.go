@@ -244,6 +244,7 @@ type DesignStats struct {
 	Station   bool    `json:"station"`   // can deploy as a mining station
 	Dock      bool    `json:"dock"`      // can deploy an orbital dock
 	Blight    int     `json:"blight"`    // bio-weapon environment points per turn
+	Stealth   int     `json:"stealth"`   // best cloak, before racial stealth
 }
 
 func (d *Design) Stats() DesignStats {
@@ -324,6 +325,8 @@ func (d *Design) Stats() DesignStats {
 			s.CanColonize = true
 		case KindBlight:
 			s.Blight += c.Blight
+		case KindCloak:
+			s.Stealth = max(s.Stealth, c.Stealth)
 		}
 	}
 	s.IdealWarp, s.MaxWarp = minIdeal, minMax
@@ -393,6 +396,14 @@ func (p *Player) CanUse(c *Component) bool {
 		return false
 	}
 	return len(c.Parents) == 0 || p.Unlocked[c.ID]
+}
+
+// RaceStealth is the stealth the player's race adds to every ship.
+func (p *Player) RaceStealth() int {
+	if a := ArchetypeByID(p.Race.Archetype); a != nil {
+		return a.Stealth
+	}
+	return 0
 }
 
 func (p *Player) raceAllows(c *Component) bool {
@@ -614,6 +625,9 @@ type FleetStats struct {
 	Station  bool        `json:"station"` // carries a station kit
 	Dock     bool        `json:"dock"`    // carries an orbital dock kit
 	Blight   int         `json:"blight"`
+	// Stealth is the fleet's stealth percentage (its least stealthy ship,
+	// racial stealth included) before the viewer's Electronics.
+	Stealth int `json:"stealth"`
 }
 
 func (g *Game) FleetStats(f *Fleet) FleetStats {
@@ -633,6 +647,10 @@ func (g *Game) FleetStats(f *Fleet) FleetStats {
 		fs.FuelCap += ds.Fuel * s.Count
 		fs.Mining += ds.Mining * s.Count
 		fs.Blight += ds.Blight * s.Count
+		st := min(MaxStealth, ds.Stealth+owner.RaceStealth())
+		if fs.Ships == s.Count || st < fs.Stealth {
+			fs.Stealth = st
+		}
 		fs.Station = fs.Station || ds.Station
 		fs.Dock = fs.Dock || ds.Dock
 		fs.Tanker = fs.Tanker || ds.Tanker

@@ -256,7 +256,10 @@ func (g *Game) SetWaypoints(p *Player, fleetID int, wps []Waypoint) error {
 		w := &wps[i]
 		if w.FleetID != 0 {
 			t := g.Fleet(w.FleetID)
-			if t == nil || t.ShipCount() == 0 || t.ID == f.ID || (t.Owner != p.ID && !inDetect(sc, t.X, t.Y)) {
+			if t == nil || t.ShipCount() == 0 || t.ID == f.ID {
+				return errors.New("that fleet can't be tracked")
+			}
+			if _, seen := g.fleetSeen(p, sc, t); !seen {
 				return errors.New("that fleet can't be tracked")
 			}
 			if w.Task != TaskNone {

@@ -9,7 +9,7 @@ JavaScript client, and it runs on Fly.io.
 - **Simultaneous turns.** Everyone gives orders, then submits. The turn is generated
   once every human has submitted, or when the host forces it, or when an optional
   turn deadline passes.
-- **Races.** Pick one of seven races from a dropdown. Each has fixed homeworld
+- **Races.** Pick one of eight races from a dropdown. Each has fixed homeworld
   conditions (temperature / gravity / radiation) with its own tolerance on each
   axis, a trait, and one **unique technology** no other race can build:
 
@@ -22,6 +22,7 @@ JavaScript client, and it runs on Fly.io.
   | Lyrran | Scholarly: +30% research | Lattice Eye: a 90 ly scanner |
   | Durmak | Excavators: +40% mining | Bedrock Plating: heavy early armor |
   | Ny'kesh | Nomads | Void Skimmer: a fast early engine |
+  | Umbrani | Shrouded: +20% stealth on every ship | Veil Mantle: a 45% cloak from turn one |
 
   Every empire starts with a signature ship design that uses its unique part, and is
   guaranteed two livable worlds near home. Biotech research widens every race's range.
@@ -216,6 +217,22 @@ JavaScript client, and it runs on Fly.io.
   **contacts**: drawn as hollow markers with their owner, a rough size ("5–9 ships")
   and heading, but no ship details. Planets and stations still need a full scan.
   AI empires only act on fleets they have fully scanned.
+- **Stealth.** Cloaks (Electronics) shrink enemy scanner ranges against a ship. Every
+  scanner sees and detects a cloaked ship only at a fraction of its usual range:
+  - Cloaks: Shadow Weave 35% (Electronics 4), then the Phase Cloak 55% (9) and Void
+    Shroud 75% (14) projects.
+  - The Umbrani add 20% to every ship they build, and their Veil Mantle is a 45% cloak
+    from the start.
+  - Cloaks don't stack, and stealth is capped at 85%.
+  - A fleet is only as stealthy as its least stealthy ship, so a cloaked escort can't
+    hide an uncloaked freighter.
+  - The viewer's Electronics cuts through 2 points of stealth per level. A 55% cloak
+    means little against Electronics 20.
+
+  Hidden fleets don't show on the map, can't be targeted for interception and trigger
+  no warnings. Your fleet panel and the ship designer show each fleet's and design's
+  stealth, and the Fleets tab marks stealthy fleets with 👻. Stealth has no effect
+  once a battle starts.
 - **Tactical combat.** Battles are fought on a 2D battlefield over up to 16 rounds.
   Sides start about 10 units apart and close at their battle speed, which comes from
   their engines and is reduced by mass. Every weapon has a range:
@@ -256,7 +273,8 @@ JavaScript client, and it runs on Fly.io.
   | Vhorr | Warlord | Heavy brawlers from the start, attacks with the smallest margin |
   | Lyrran | Technocrat | Heavy research behind strong defenses, strikes late with better ships |
   | Durmak | Fortress | Fortified worlds, mining stations everywhere, a cautious missile fleet |
-  | Ny'kesh | Raider | Wide scouting, fast missile ships that hit poorly defended worlds |
+  | Ny'kesh | Raider | Wide scouting, fast missile ships that hit poorly defended worlds; fits a cloak when it has one |
+  | Umbrani | Infiltrator | Cloaked warships, Electronics-heavy research, strikes worlds that never saw it coming |
 
   Every AI weighs its fleet against the batteries and visible fleets at each target
   before attacking, prefers rich and nearby targets, and calls off an attack if the

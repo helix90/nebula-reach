@@ -307,8 +307,8 @@ func (g *Game) ViewFor(p *Player) GameView {
 	}
 	for _, f := range g.Fleets {
 		own := f.Owner == p.ID
-		scanned := own || inRange(sc, f.X, f.Y)
-		if !scanned && !inDetect(sc, f.X, f.Y) {
+		scanned, detected := g.fleetSeen(p, sc, f)
+		if !detected {
 			continue
 		}
 		owner := g.Players[f.Owner]

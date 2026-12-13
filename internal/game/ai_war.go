@@ -31,7 +31,7 @@ func (g *Game) aiVisibleEnemies(p *Player) []*Fleet {
 	sc := g.scanners(p)
 	var out []*Fleet
 	for _, f := range g.Fleets {
-		if f.Owner != p.ID && inRange(sc, f.X, f.Y) && g.FleetStats(f).Damage > 0 {
+		if scanned, _ := g.fleetSeen(p, sc, f); scanned && f.Owner != p.ID && g.FleetStats(f).Damage > 0 {
 			out = append(out, f)
 		}
 	}

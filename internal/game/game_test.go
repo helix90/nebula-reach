@@ -1924,3 +1924,86 @@ func TestInterceptFleets(t *testing.T) {
 		t.Fatalf("lost target: wp %+v at %.1f", hunter.Waypoints[0], hunter.X-cx)
 	}
 }
+
+func TestStealth(t *testing.T) {
+	g := newTestGame(t, 2, 0, "medium")
+	a, b := g.Players[0], g.Players[1]
+	var home *Planet
+	for _, pl := range g.Planets {
+		if pl.Owner == a.ID {
+			home = pl
+		}
+	}
+	g.Fleets, g.Stations = nil, nil
+	a.Tech[FieldElectronics] = 0
+	b.Tech[FieldElectronics] = 5
+	r := g.PlanetScanRange(home)
+	plain := b.designByName("Picket")
+	cloaked := b.addDesign("Ghost", "corvette", "ion", "pulse", "pulse", "shadowweave")
+	if cloaked.Stats().Stealth != 35 {
+		t.Fatalf("design stealth %d", cloaked.Stats().Stealth)
+	}
+	place := func(d float64, stacks ...Stack) *Fleet {
+		f := g.newFleet(b.ID, "F", home.X+d, home.Y)
+		f.Stacks = stacks
+		return f
+	}
+	seen := func(f *Fleet) (bool, bool) { return g.fleetSeen(a, g.scanners(a), f) }
+
+	// 35% stealth: scanner range shrinks to 0.65r and detection to 1.3r.
+	close := place(r*0.8, Stack{cloaked.ID, 2})
+	if s, d := seen(close); s || !d {
+		t.Fatalf("cloaked fleet at 0.8r: scanned %v detected %v", s, d)
+	}
+	mid := place(r*1.5, Stack{cloaked.ID, 2})
+	if _, d := seen(mid); d {
+		t.Fatal("cloaked fleet at 1.5r should be hidden")
+	}
+	open := place(r*1.5, Stack{plain.ID, 2})
+	if _, d := seen(open); !d {
+		t.Fatal("an uncloaked fleet at 1.5r is a contact")
+	}
+	// A fleet is only as stealthy as its least stealthy ship.
+	mixed := place(r*0.8, Stack{cloaked.ID, 2}, Stack{plain.ID, 1})
+	if g.FleetStats(mixed).Stealth != 0 {
+		t.Fatalf("mixed fleet stealth %d", g.FleetStats(mixed).Stealth)
+	}
+	if s, _ := seen(mixed); !s {
+		t.Fatal("a mixed fleet should be scanned")
+	}
+	// The view hides what the scanners can't see.
+	got := map[int]FleetView{}
+	for _, fv := range g.ViewFor(a).Fleets {
+		got[fv.ID] = fv
+	}
+	if fv, ok := got[close.ID]; !ok || !fv.Contact {
+		t.Fatalf("close cloaked fleet should be a contact: %+v", fv)
+	}
+	if _, ok := got[mid.ID]; ok {
+		t.Fatal("hidden fleet in view")
+	}
+	// Electronics cuts through stealth: 10 levels take 20 points off.
+	a.Tech[FieldElectronics] = 10
+	if s, _ := seen(close); !s {
+		t.Fatal("with Electronics 10, 15% stealth leaves 0.85r: 0.8r is scanned")
+	}
+	if got := g.FleetStealth(a, close); math.Abs(got-0.15) > 1e-9 {
+		t.Fatalf("effective stealth %v", got)
+	}
+	// Umbrani ships carry racial stealth, cloaks on top, capped.
+	b.Race.Archetype = "umbrani"
+	if s := g.FleetStats(open).Stealth; s != 20 {
+		t.Fatalf("racial stealth %d", s)
+	}
+	veil := b.addDesign("Shade", "corvette", "ion", "pulse", "pulse", "voidshroud")
+	if s := g.FleetStats(place(0, Stack{veil.ID, 1})).Stealth; s != MaxStealth {
+		t.Fatalf("stealth cap: %d", s)
+	}
+	// Hidden fleets can't be targeted for interception.
+	a.Tech[FieldElectronics] = 0
+	hunter := g.newFleet(a.ID, "Hunter", home.X, home.Y)
+	hunter.Stacks = []Stack{{a.designByName("Picket").ID, 1}}
+	if err := g.SetWaypoints(a, hunter.ID, []Waypoint{{FleetID: mid.ID}}); err == nil {
+		t.Fatal("targeting a hidden fleet should fail")
+	}
+}

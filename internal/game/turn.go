@@ -96,7 +96,8 @@ func (g *Game) moveFleetsStep() {
 			s = g.scanners(g.Players[owner])
 			sc[owner] = s
 		}
-		return inDetect(s, t.X, t.Y)
+		_, seen := g.fleetSeen(g.Players[owner], s, t)
+		return seen
 	}
 	starts := map[*Fleet][2]float64{}
 	for _, f := range g.Fleets {
@@ -1153,6 +1154,33 @@ func ShipsEstimate(n int) (string, int) {
 	return "50+", 50
 }
 
+// FleetStealth is how far f's stealth shrinks viewer's scanner ranges
+// against it (0 to 1), after the viewer's Electronics cuts through.
+func (g *Game) FleetStealth(viewer *Player, f *Fleet) float64 {
+	s := g.FleetStats(f).Stealth - StealthPerElectronics*viewer.Tech[FieldElectronics]
+	return float64(max(0, s)) / 100
+}
+
+// fleetSeen reports whether viewer, with scanners sc, sees fleet f in full
+// (scanned) or only as a contact (detected). Stealth shrinks every scanner's
+// range against the fleet.
+func (g *Game) fleetSeen(viewer *Player, sc [][3]float64, f *Fleet) (scanned, detected bool) {
+	if f.Owner == viewer.ID {
+		return true, true
+	}
+	mult := 1 - g.FleetStealth(viewer, f)
+	for _, s := range sc {
+		d := dist(s[0], s[1], f.X, f.Y)
+		if d <= s[2]*mult+0.01 {
+			return true, true
+		}
+		if d <= s[2]*mult*DetectMult+0.01 {
+			detected = true
+		}
+	}
+	return false, detected
+}
+
 func inRange(sc [][3]float64, x, y float64) bool {
 	for _, s := range sc {
 		if dist(s[0], s[1], x, y) <= s[2]+0.01 {
@@ -1705,7 +1733,8 @@ func (g *Game) reportContacts(p *Player) {
 	}
 	var now []int
 	for _, f := range g.Fleets {
-		if f.Owner == p.ID || inRange(sc, f.X, f.Y) || !inDetect(sc, f.X, f.Y) || g.FleetStats(f).Damage == 0 {
+		scanned, detected := g.fleetSeen(p, sc, f)
+		if f.Owner == p.ID || scanned || !detected || g.FleetStats(f).Damage == 0 {
 			continue
 		}
 		pl := g.aiNearestOwn(p, f.X, f.Y)

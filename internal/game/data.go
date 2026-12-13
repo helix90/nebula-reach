@@ -113,7 +113,16 @@ const (
 	// the owner's ideal while the carrier sits over an undefended colony.
 	KindBlight   = "blight"
 	KindComputer = "computer"
+	// Cloaks hide ships from enemy scanners.
+	KindCloak = "cloak"
 )
+
+// MaxStealth caps a ship's stealth, so a close enough scanner always sees it.
+const MaxStealth = 85
+
+// StealthPerElectronics is how many stealth points each Electronics level
+// of the viewer cuts through.
+const StealthPerElectronics = 2
 
 // Weapon classes. Beams lose damage at long range; missiles can miss but
 // half their damage bypasses shields; kinetics are steady.
@@ -174,8 +183,11 @@ type Component struct {
 	Armor     int     `json:"armor,omitempty"`
 	Scan      int     `json:"scan,omitempty"`
 	Targeting int     `json:"targeting,omitempty"` // accuracy bonus percent
-	Fuel      int     `json:"fuel,omitempty"`
-	Cargo     int     `json:"cargo,omitempty"`
+	// Stealth is the percentage by which enemy scanners' range against the
+	// ship shrinks. Cloaks don't stack: a ship uses its best one.
+	Stealth int `json:"stealth,omitempty"`
+	Fuel    int `json:"fuel,omitempty"`
+	Cargo   int `json:"cargo,omitempty"`
 }
 
 var Hulls = []Hull{
@@ -262,6 +274,9 @@ var Components = []Component{
 	{ID: "hyperwave", Name: "Hyperwave Array", Kind: KindScanner, Parents: []string{"gravimetric"}, Mass: 3, Cost: 15, Minerals: Minerals{3, 0, 5}, Req: Requirement{FieldElectronics, 7}, Scan: 160},
 	{ID: "omniscope", Name: "Omniscope", Kind: KindScanner, Parents: []string{"hyperwave"}, Mass: 4, Cost: 25, Minerals: Minerals{4, 2, 8}, Req: Requirement{FieldElectronics, 12}, Scan: 250},
 	{ID: "targeting", Name: "Targeting Computer", Kind: KindComputer, Mass: 2, Cost: 8, Minerals: Minerals{0, 1, 3}, Req: Requirement{FieldElectronics, 2}, Targeting: 15},
+	{ID: "shadowweave", Name: "Shadow Weave", Kind: KindCloak, Mass: 3, Cost: 10, Minerals: Minerals{0, 2, 4}, Req: Requirement{FieldElectronics, 4}, Stealth: 35},
+	{ID: "phasecloak", Name: "Phase Cloak", Kind: KindCloak, Parents: []string{"shadowweave"}, Mass: 4, Cost: 24, Minerals: Minerals{0, 4, 8}, Req: Requirement{FieldElectronics, 9}, Stealth: 55},
+	{ID: "voidshroud", Name: "Void Shroud", Kind: KindCloak, Parents: []string{"phasecloak"}, Mass: 5, Cost: 45, Minerals: Minerals{2, 6, 14}, Req: Requirement{FieldElectronics, 14}, Stealth: 75},
 	{ID: "battlecomp", Name: "Battle Computer", Kind: KindComputer, Parents: []string{"targeting"}, Mass: 3, Cost: 18, Minerals: Minerals{0, 2, 6}, Req: Requirement{FieldElectronics, 7}, Targeting: 30},
 
 	// ---- Utility ----
@@ -311,6 +326,7 @@ var Components = []Component{
 	{ID: "forge", Name: "Forge Hammer", Kind: KindWeapon, Class: ClassKinetic, Race: "vhorr", Mass: 6, Cost: 7, Minerals: Minerals{6, 2, 0}, Req: Requirement{FieldWeapons, 0}, Damage: 16, Range: 2},
 	{ID: "lattice", Name: "Lattice Eye", Kind: KindScanner, Race: "lyrran", Mass: 2, Cost: 6, Minerals: Minerals{1, 1, 2}, Req: Requirement{FieldElectronics, 0}, Scan: 90, Targeting: 10},
 	{ID: "bedrock", Name: "Bedrock Plating", Kind: KindArmor, Race: "durmak", Mass: 10, Cost: 7, Minerals: Minerals{12, 0, 0}, Req: Requirement{FieldConstruction, 0}, Armor: 80},
+	{ID: "veil", Name: "Veil Mantle", Kind: KindCloak, Race: "umbrani", Mass: 2, Cost: 8, Minerals: Minerals{0, 2, 3}, Req: Requirement{FieldElectronics, 0}, Stealth: 45},
 	{ID: "skimmer", Name: "Void Skimmer", Kind: KindEngine, Race: "nykesh", Mass: 6, Cost: 9, Minerals: Minerals{4, 0, 2}, Req: Requirement{FieldPropulsion, 0}, IdealWarp: 6, MaxWarp: 8, BattleSpeed: 1, FuelEff: 90},
 }
 
@@ -390,7 +406,9 @@ type Archetype struct {
 	ResourceMult float64     `json:"resourceMult"`
 	MiningMult   float64     `json:"miningMult"`
 	ResearchMult float64     `json:"researchMult"`
-	UniqueTech   string      `json:"uniqueTech"` // component id
+	// Stealth is added to every ship the race builds.
+	Stealth    int    `json:"stealth,omitempty"`
+	UniqueTech string `json:"uniqueTech"` // component id
 	// Signature starting design that uses the unique component.
 	SigName  string   `json:"sigName"`
 	SigHull  string   `json:"sigHull"`
@@ -426,6 +444,10 @@ var Archetypes = []Archetype{
 		Description: "Void-born wanderers whose ancestral drives outpace anything their rivals can build.",
 		Ideal:       [NumEnv]int{30, 38, 72}, Tolerances: [NumEnv]int{26, 24, 22}, Growth: 0.14, ResourceMult: 1, MiningMult: 1, ResearchMult: 1,
 		UniqueTech: "skimmer", SigName: "Skimmer Scout", SigHull: "skiff", SigSlots: []string{"skimmer", "optic"}},
+	{ID: "umbrani", Name: "Umbrani", Trait: "Shrouded (+20% stealth on every ship)",
+		Description: "Shadow-dwellers from a dim, cold world, who learned long ago that the unseen survive. Their hulls drink light.",
+		Ideal:       [NumEnv]int{32, 44, 24}, Tolerances: [NumEnv]int{23, 23, 23}, Growth: 0.13, ResourceMult: 1, MiningMult: 1, ResearchMult: 1, Stealth: 20,
+		UniqueTech: "veil", SigName: "Shade", SigHull: "corvette", SigSlots: []string{"ion", "pulse", "pulse", "veil"}},
 }
 
 // Races from the original release are mapped onto the current set so that

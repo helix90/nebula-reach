@@ -60,7 +60,7 @@ func init() {
 }
 
 var aiKindPriority = map[string]float64{KindWeapon: 3, KindArmor: 2.5, KindShield: 2, KindEngine: 1.8,
-	KindComputer: 1.2, KindScanner: 0.8, KindCargo: 0.3, KindColony: 1.2, KindFuel: 0.1, KindGenetics: 2.2, KindBlight: 0.8, KindStation: 1}
+	KindComputer: 1.2, KindScanner: 0.8, KindCargo: 0.3, KindColony: 1.2, KindFuel: 0.1, KindGenetics: 2.2, KindBlight: 0.8, KindStation: 1, KindCloak: 0.6}
 
 // aiProject picks a branch technology to develop when nothing is underway.
 func (g *Game) aiProject(p *Player) {
@@ -163,6 +163,12 @@ func (g *Game) aiDesigns(p *Player) {
 	if id := aiPersonaFor(p).ID; (id == "warlord" || id == "raider") && generals >= 2 {
 		blight = g.bestComponent(p, KindBlight, func(a, b *Component) bool { return a.Blight > b.Blight })
 	}
+	// Stealthy races, and raiders who strike unseen, give one general
+	// slot to their best cloak.
+	cloak := ""
+	if id := aiPersonaFor(p).ID; p.RaceStealth() > 0 || id == "raider" || id == "infiltrator" {
+		cloak = g.bestComponent(p, KindCloak, func(a, b *Component) bool { return a.Stealth > b.Stealth })
+	}
 	for i, s := range hull.Slots {
 		switch s {
 		case SlotEngine:
@@ -170,7 +176,9 @@ func (g *Game) aiDesigns(p *Player) {
 		case SlotWeapon:
 			slots[i] = weapon
 		case SlotGeneral:
-			if blight != "" && gen == generals-1 {
+			if cloak != "" && gen == 0 {
+				slots[i] = cloak
+			} else if blight != "" && gen == generals-1 {
 				slots[i] = blight
 			} else if gen%2 == 1 && shield != "" {
 				slots[i] = shield

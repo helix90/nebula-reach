@@ -71,6 +71,11 @@ var aiPersonas = map[string]*aiPersona{
 		Scouts: 6, Colonizers: 4, MinHab: 15, ColonyPop: 35000,
 		Miners: 3, Stations: 2, DefenseTurn: 30, DefenseRate: 1,
 		WarTurn: 10, MaxWarQueue: 2, MinFleet: 3, AttackRatio: 2, Raider: true, LightHulls: true},
+	"infiltrator": {Race: "umbrani", Style: "Infiltrator", Description: "Hides its cloaked fleets from enemy scanners, researches better cloaks and strikes worlds that never saw it coming.",
+		Doctrine: 1, Research: [NumFields]float64{1, 1.1, 1, 1, 1.6, 0.8}, ResearchPct: 30,
+		Scouts: 4, Colonizers: 4, MinHab: 15, ColonyPop: 35000,
+		Miners: 3, Stations: 2, DefenseTurn: 25, DefenseRate: 2,
+		WarTurn: 12, MaxWarQueue: 2, MinFleet: 4, AttackRatio: 1.6, Raider: true},
 }
 
 // raceStyles gives each race's default AI style.
@@ -80,7 +85,7 @@ var raceStyles = map[string]string{}
 var AIStyleList []*aiPersona
 
 func init() {
-	for _, id := range []string{"balanced", "expansionist", "swarm", "warlord", "technocrat", "fortress", "raider"} {
+	for _, id := range []string{"balanced", "expansionist", "swarm", "warlord", "technocrat", "fortress", "raider", "infiltrator"} {
 		per := aiPersonas[id]
 		per.ID = id
 		raceStyles[per.Race] = id
