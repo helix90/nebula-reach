@@ -250,6 +250,11 @@ JavaScript client, and it runs on Fly.io.
     can bombard. Unarmed ships flee and can escape. Armed
   ships over an undefended enemy world bombard it, and colonists unloaded onto an
   enemy world fight for control.
+  - **Blockades.** Armed warships of another empire left in orbit after the battle
+    blockade a world. Ships that escaped the battle can't colonize it, build a
+    station there or land troops on it. Your order waits, with a message each turn,
+    and goes ahead once the orbit is clear. AIs pick another target instead, and
+    don't send settlers to worlds they can see are blockaded.
 - **Battle replays.** Every battle you take part in can be replayed from the
   **⚔ battles** button in the top bar or the **▶ Replay** button on its report.
   The replay animates movement and fire round by round:

@@ -369,6 +369,9 @@ func (g *Game) arrivalTasks() {
 		if dist(f.X, f.Y, wp.X, wp.Y) > 0.01 {
 			continue
 		}
+		if g.blockedTask(f, wp) {
+			continue
+		}
 		f.Waypoints = f.Waypoints[1:]
 		if f.Repeat {
 			f.Waypoints = append(f.Waypoints, wp)
@@ -421,6 +424,45 @@ func (g *Game) arrivalTasks() {
 		}
 	}
 	g.removeDeadFleets()
+}
+
+// orbitHolder returns an armed fleet of another empire than owner in orbit
+// at pl (after the turn's battles), or nil. Such a fleet blockades the world.
+func (g *Game) orbitHolder(pl *Planet, owner int) *Fleet {
+	if pl == nil {
+		return nil
+	}
+	for _, o := range g.Fleets {
+		if o.Owner != owner && o.ShipCount() > 0 && dist(o.X, o.Y, pl.X, pl.Y) < 0.01 && g.FleetStats(o).Damage > 0 {
+			return o
+		}
+	}
+	return nil
+}
+
+// blockedTask stops colonizing, station building and invading while enemy
+// warships hold the orbit: ships that slipped away from the battle still
+// can't land. A player's order waits and retries next turn; an AI drops it
+// and picks another target.
+func (g *Game) blockedTask(f *Fleet, wp Waypoint) bool {
+	pl := g.Planet(wp.PlanetID)
+	invading := wp.Task == TaskUnload && pl != nil && pl.Owner >= 0 && pl.Owner != f.Owner
+	if wp.Task != TaskColonize && wp.Task != TaskStation && !invading {
+		return false
+	}
+	h := g.orbitHolder(pl, f.Owner)
+	if h == nil {
+		return false
+	}
+	owner := g.Players[f.Owner]
+	what := map[string]string{TaskColonize: "colonize", TaskStation: "build a station at", TaskUnload: "land troops on"}[wp.Task]
+	if owner.IsAI {
+		f.Waypoints = f.Waypoints[1:]
+		return true
+	}
+	owner.Message(fmt.Sprintf("%s cannot %s %s while %s holds the orbit. It will try again next turn; clear the orbit or change its orders.",
+		f.Name, what, pl.Name, g.FleetLabel(h, f.Owner)))
+	return true
 }
 
 func (g *Game) colonize(f *Fleet, pl *Planet) {

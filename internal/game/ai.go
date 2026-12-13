@@ -507,7 +507,14 @@ func (g *Game) aiFleets(p *Player) {
 		switch {
 		case fs.CanColonize && f.Cargo.Colonists > 0:
 			var reachable []*Planet
+			blockaded := map[[2]float64]bool{}
+			for _, e := range g.aiVisibleEnemies(p) {
+				blockaded[[2]float64{e.X, e.Y}] = true
+			}
 			for _, pl := range g.aiColonyTargets(p) {
+				if blockaded[[2]float64{pl.X, pl.Y}] {
+					continue // enemy warships hold the orbit
+				}
 				if g.aiCanReach(f, fs, pl.X, pl.Y, false) {
 					reachable = append(reachable, pl)
 				}

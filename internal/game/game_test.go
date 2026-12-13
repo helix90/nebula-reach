@@ -2007,3 +2007,58 @@ func TestStealth(t *testing.T) {
 		t.Fatal("targeting a hidden fleet should fail")
 	}
 }
+
+func TestBlockadeStopsColonizing(t *testing.T) {
+	g := newTestGame(t, 2, 0, "medium")
+	a, b := g.Players[0], g.Players[1]
+	g.Fleets = nil
+	var target *Planet
+	for _, pl := range g.Planets {
+		if pl.Owner < 0 && !pl.Asteroid {
+			target = pl
+			break
+		}
+	}
+	colony := g.newFleet(a.ID, "Settlers", target.X, target.Y)
+	colony.Stacks = []Stack{{a.designByName("Colony Ship").ID, 3}}
+	colony.Cargo.Colonists = 25
+	colony.Fuel = 500
+	colony.Waypoints = []Waypoint{{X: target.X, Y: target.Y, PlanetID: target.ID, Warp: 5, Task: TaskColonize}}
+	picket := g.newFleet(b.ID, "Blockade", target.X, target.Y)
+	picket.Stacks = []Stack{{b.designByName("Picket").ID, 1}}
+	picket.Fuel = 500
+
+	g.GenerateTurn()
+	if target.Owner >= 0 {
+		t.Fatalf("colonized %s under blockade", target.Name)
+	}
+	if colony.ShipCount() > 0 {
+		if len(colony.Waypoints) != 1 || !strings.Contains(strings.Join(a.Messages, "\n"), "cannot colonize "+target.Name+" while") {
+			t.Fatalf("blocked colony ship should keep its order and be told why: %v / %v", colony.Waypoints, a.Messages)
+		}
+	} else {
+		t.Log("colony ships were destroyed this time")
+	}
+	// Once the blockade is gone, the waiting order goes ahead.
+	if colony.ShipCount() == 0 {
+		return
+	}
+	picket.Stacks[0].Count = 0
+	g.removeDeadFleets()
+	g.GenerateTurn()
+	if target.Owner != a.ID {
+		t.Fatalf("colony should be founded once the orbit is clear: %v", a.Messages)
+	}
+
+	// An AI drops a blockaded colonize order rather than waiting forever.
+	b.IsAI = true
+	f := g.newFleet(b.ID, "AI settlers", target.X, target.Y)
+	f.Stacks = []Stack{{b.designByName("Colony Ship").ID, 1}}
+	f.Waypoints = []Waypoint{{X: target.X, Y: target.Y, PlanetID: -1, Task: TaskStation}}
+	guard := g.newFleet(a.ID, "Guard", target.X, target.Y)
+	guard.Stacks = []Stack{{a.designByName("Picket").ID, 1}}
+	f.Waypoints[0].PlanetID = target.ID
+	if !g.blockedTask(f, f.Waypoints[0]) || len(f.Waypoints) != 0 {
+		t.Fatalf("AI order under blockade: %v", f.Waypoints)
+	}
+}
