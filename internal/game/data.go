@@ -444,9 +444,9 @@ var Archetypes = []Archetype{
 		Description: "Void-born wanderers whose ancestral drives outpace anything their rivals can build.",
 		Ideal:       [NumEnv]int{30, 38, 72}, Tolerances: [NumEnv]int{26, 24, 22}, Growth: 0.14, ResourceMult: 1, MiningMult: 1, ResearchMult: 1,
 		UniqueTech: "skimmer", SigName: "Skimmer Scout", SigHull: "skiff", SigSlots: []string{"skimmer", "optic"}},
-	{ID: "umbrani", Name: "Umbrani", Trait: "Shrouded (+20% stealth on every ship)",
-		Description: "Shadow-dwellers from a dim, cold world, who learned long ago that the unseen survive. Their hulls drink light.",
-		Ideal:       [NumEnv]int{32, 44, 24}, Tolerances: [NumEnv]int{23, 23, 23}, Growth: 0.13, ResourceMult: 1, MiningMult: 1, ResearchMult: 1, Stealth: 20,
+	{ID: "umbrani", Name: "Umbrani", Trait: "Shrouded (+20% stealth on every ship, +10% research)",
+		Description: "Shadow-dwellers from a dim, temperate world, who learned long ago that the unseen survive. Their hulls drink light, and their scholars study what others cannot see.",
+		Ideal:       [NumEnv]int{40, 48, 45}, Tolerances: [NumEnv]int{28, 27, 27}, Growth: 0.13, ResourceMult: 1, MiningMult: 1, ResearchMult: 1.1, Stealth: 20,
 		UniqueTech: "veil", SigName: "Shade", SigHull: "corvette", SigSlots: []string{"ion", "pulse", "pulse", "veil"}},
 }
 

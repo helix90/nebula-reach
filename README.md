@@ -22,7 +22,7 @@ JavaScript client, and it runs on Fly.io.
   | Lyrran | Scholarly: +30% research | Lattice Eye: a 90 ly scanner |
   | Durmak | Excavators: +40% mining | Bedrock Plating: heavy early armor |
   | Ny'kesh | Nomads | Void Skimmer: a fast early engine |
-  | Umbrani | Shrouded: +20% stealth on every ship | Veil Mantle: a 45% cloak from turn one |
+  | Umbrani | Shrouded: +20% stealth on every ship, +10% research | Veil Mantle: a 45% cloak from turn one |
 
   Every empire starts with a signature ship design that uses its unique part, and is
   guaranteed two livable worlds near home. Biotech research widens every race's range.
