@@ -71,9 +71,9 @@ var aiPersonas = map[string]*aiPersona{
 		Scouts: 6, Colonizers: 4, MinHab: 15, ColonyPop: 35000,
 		Miners: 3, Stations: 2, DefenseTurn: 30, DefenseRate: 1,
 		WarTurn: 10, MaxWarQueue: 2, MinFleet: 3, AttackRatio: 2, Raider: true, LightHulls: true},
-	"infiltrator": {Race: "umbrani", Style: "Infiltrator", Description: "Hides its cloaked fleets from enemy scanners, researches better cloaks and strikes worlds that never saw it coming.",
-		Doctrine: 1, Research: [NumFields]float64{1, 1.1, 1, 1, 1.6, 0.8}, ResearchPct: 30,
-		Scouts: 4, Colonizers: 4, MinHab: 15, ColonyPop: 35000,
+	"infiltrator": {Race: "umbrani", Style: "Infiltrator", Description: "Spreads quietly across the map, hides its cloaked fleets from enemy scanners and strikes worlds that never saw it coming.",
+		Doctrine: 1, Research: [NumFields]float64{1.1, 1.2, 1, 1.2, 1.2, 1}, ResearchPct: 30,
+		Scouts: 4, Colonizers: 6, MinHab: 10, ColonyPop: 25000,
 		Miners: 3, Stations: 2, DefenseTurn: 25, DefenseRate: 2,
 		WarTurn: 12, MaxWarQueue: 2, MinFleet: 4, AttackRatio: 1.6, Raider: true},
 }

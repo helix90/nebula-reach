@@ -279,7 +279,7 @@ JavaScript client, and it runs on Fly.io.
   | Lyrran | Technocrat | Heavy research behind strong defenses, strikes late with better ships |
   | Durmak | Fortress | Fortified worlds, mining stations everywhere, a cautious missile fleet |
   | Ny'kesh | Raider | Wide scouting, fast missile ships that hit poorly defended worlds; fits a cloak when it has one |
-  | Umbrani | Infiltrator | Cloaked warships, Electronics-heavy research, strikes worlds that never saw it coming |
+  | Umbrani | Infiltrator | Wide quiet expansion, cloaked warships, strikes worlds that never saw it coming |
 
   Every AI weighs its fleet against the batteries and visible fleets at each target
   before attacking, prefers rich and nearby targets, and calls off an attack if the
