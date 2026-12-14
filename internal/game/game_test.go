@@ -2094,3 +2094,75 @@ func TestAIWarningTurns(t *testing.T) {
 		t.Fatal("the Infiltrator should prefer unseen targets")
 	}
 }
+
+func TestCloakedAmbush(t *testing.T) {
+	setup := func(unseen bool) (*Game, *Fleet, *Fleet) {
+		g := newTestGame(t, 2, 0, "tiny")
+		a, b := g.Players[0], g.Players[1]
+		for _, p := range g.Players {
+			for _, c := range Components {
+				p.Unlocked[c.ID] = true
+			}
+			p.Tech = [NumFields]int{5, 5, 5, 5, 5, 5}
+		}
+		g.Fleets = nil
+		ghost := a.addDesign("Ghost", "corvette", "ion", "lance", "lance", "phasecloak")
+		fa := g.newFleet(a.ID, "Ghosts", 5, 5)
+		fa.Stacks = []Stack{{ghost.ID, 3}}
+		fb := g.newFleet(b.ID, "Line", 5, 5)
+		fb.Stacks = []Stack{{b.designByName("Picket").ID, 3}}
+		if unseen {
+			g.unseen = map[int]map[int]bool{fa.ID: {b.ID: true}}
+		}
+		g.resolveCombat(rand.New(rand.NewSource(1)))
+		return g, fa, fb
+	}
+	g, _, _ := setup(true)
+	rec := g.Battles[0]
+	r1 := rec.Rounds[1]
+	if !r1.Ambush || len(r1.Shots) == 0 {
+		t.Fatalf("round 1 should be the ambush: %+v", r1)
+	}
+	for _, sh := range r1.Shots {
+		if rec.Units[sh.From].Owner != 0 {
+			t.Fatal("only the ambushers fire in the ambush round")
+		}
+	}
+	if len(rec.Rounds) > 2 && rec.Rounds[2].Ambush {
+		t.Fatal("only one ambush round")
+	}
+	ma, mb := strings.Join(g.Players[0].Messages, "\n"), strings.Join(g.Players[1].Messages, "\n")
+	if !strings.Contains(ma, "Ambush! Unseen, our cloaked Ghost") || !strings.Contains(mb, "We were ambushed: cloaked enemy Corvette") {
+		t.Fatalf("reports:\n%s\n%s", ma, mb)
+	}
+	// A fleet the enemy saw coming gets no ambush.
+	g, _, _ = setup(false)
+	for _, r := range g.Battles[0].Rounds {
+		if r.Ambush {
+			t.Fatal("seen fleet ambushed")
+		}
+	}
+	// unseenCloaked records cloaked fleets beyond the enemy's detection.
+	g = newTestGame(t, 2, 0, "medium")
+	a, b := g.Players[0], g.Players[1]
+	g.Fleets, g.Stations = nil, nil
+	a.Tech[FieldElectronics], b.Tech[FieldElectronics] = 0, 0
+	var home *Planet
+	for _, pl := range g.Planets {
+		if pl.Owner == b.ID {
+			home = pl
+		}
+	}
+	r := g.PlanetScanRange(home)
+	cloak := a.addDesign("Ghost", "corvette", "ion", "pulse", "pulse", "phasecloak")
+	far := g.newFleet(a.ID, "Far", home.X+r*1.2, home.Y)
+	far.Stacks = []Stack{{cloak.ID, 1}}
+	near := g.newFleet(a.ID, "Near", home.X+r*0.5, home.Y)
+	near.Stacks = []Stack{{cloak.ID, 1}}
+	plain := g.newFleet(a.ID, "Plain", home.X+r*3, home.Y)
+	plain.Stacks = []Stack{{a.designByName("Picket").ID, 1}}
+	u := g.unseenCloaked()
+	if !u[far.ID][b.ID] || u[near.ID][b.ID] || u[plain.ID] != nil {
+		t.Fatalf("unseen: %v", u)
+	}
+}

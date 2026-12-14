@@ -231,8 +231,13 @@ JavaScript client, and it runs on Fly.io.
 
   Hidden fleets don't show on the map, can't be targeted for interception and trigger
   no warnings. Your fleet panel and the ship designer show each fleet's and design's
-  stealth, and the Fleets tab marks stealthy fleets with 👻. Stealth has no effect
-  once a battle starts.
+  stealth, and the Fleets tab marks stealthy fleets with 👻.
+
+  **Ambush.** An armed cloaked fleet that none of the other empires in a battle could
+  detect at the start of the turn gets a free opening round. Unseen, it closes to its
+  weapon range and fires before anyone else moves or shoots. The 16 normal rounds
+  follow. Battle reports and replays mark the ambush. A fleet that was spotted,
+  even only as a contact, fights normally.
 - **Tactical combat.** Battles are fought on a 2D battlefield over up to 16 rounds.
   Sides start about 10 units apart and close at their battle speed, which comes from
   their engines and is reduced by mass. Every weapon has a range:

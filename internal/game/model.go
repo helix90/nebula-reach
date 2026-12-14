@@ -45,6 +45,9 @@ type Game struct {
 	Version int `json:"version,omitempty"`
 	// Battles fought during the most recent turn generation.
 	Battles []*BattleRecord `json:"battles,omitempty"`
+	// unseen[fleet][player] marks cloaked fleets a player could not detect
+	// at the start of this turn's movement (for ambushes; not saved).
+	unseen map[int]map[int]bool
 }
 
 type Race struct {

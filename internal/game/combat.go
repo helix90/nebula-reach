@@ -63,6 +63,8 @@ type Shot struct {
 type BattleRound struct {
 	Units []UnitState `json:"units"`
 	Shots []Shot      `json:"shots,omitempty"`
+	// Ambush marks the free opening round of cloaked fleets nobody saw.
+	Ambush bool `json:"ambush,omitempty"`
 }
 
 // BattleRecord is a full replay of one battle. Rounds[0] is the deployment.
@@ -119,6 +121,7 @@ type combatant struct {
 	// shields soaked up.
 	dealtTo  map[int]float64
 	absorbed float64
+	ambush   bool // strikes first: cloaked, and no enemy here saw it coming
 }
 
 func (c *combatant) alive() bool { return c.count > 0 && !c.fled }
@@ -252,6 +255,24 @@ func (g *Game) battle(rng *rand.Rand, x, y float64, fleets []*Fleet, pl *Planet)
 			maxRange: defenseRange + w/4})
 	}
 
+	// Cloaked armed fleets that every other empire in the battle failed to
+	// detect at the start of the turn get the ambush.
+	present := map[int]bool{}
+	for _, u := range units {
+		present[u.owner] = true
+	}
+	for _, u := range units {
+		if u.fleet == nil || !u.armed() || g.unseen[u.fleet.ID] == nil {
+			continue
+		}
+		u.ambush = true
+		for o := range present {
+			if o != u.owner && !g.unseen[u.fleet.ID][o] {
+				u.ambush = false
+			}
+		}
+	}
+
 	// Deploy sides. A defended planet sits at the centre with its owner's
 	// ships; everyone else arrives from evenly spaced directions.
 	var sides []int
@@ -307,41 +328,9 @@ func (g *Game) battle(rng *rand.Rand, x, y float64, fleets []*Fleet, pl *Planet)
 	sort.Ints(rec.Players)
 	rec.Rounds = append(rec.Rounds, BattleRound{Units: snapshot(units)})
 
-	rounds := 0
-	for round := 1; round <= battleRounds; round++ {
-		if !battleContinues(units) {
-			break
-		}
-		rounds = round
-		for _, u := range units {
-			if u.alive() {
-				u.shield = math.Min(u.shieldMax, u.shield+u.regen)
-			}
-		}
-		// Movement is decided from the positions at the start of the round.
-		type move struct {
-			u    *combatant
-			x, y float64
-		}
-		var moves []move
-		for _, u := range units {
-			if !u.alive() || u.planet != nil || u.speed <= 0 {
-				continue
-			}
-			nx, ny := u.tactic(units)
-			moves = append(moves, move{u, nx, ny})
-		}
-		for _, m := range moves {
-			m.u.x, m.u.y = m.x, m.y
-			// The battlefield has an edge: armed ships can't retreat forever.
-			if r := math.Hypot(m.u.x, m.u.y); m.u.armed() && r > arenaRadius {
-				m.u.x, m.u.y = m.u.x*arenaRadius/r, m.u.y*arenaRadius/r
-			}
-			if !m.u.armed() && math.Hypot(m.u.x, m.u.y) >= escapeDistance {
-				m.u.fled = true
-			}
-		}
-		// Fire. Everyone alive at the start of the round shoots.
+	// fireRound has every living unit (or those only picks) shoot once, and
+	// returns the round's shots.
+	fireRound := func(only func(*combatant) bool) []Shot {
 		type shotKey struct {
 			from, to int
 			class    string
@@ -350,7 +339,7 @@ func (g *Game) battle(rng *rand.Rand, x, y float64, fleets []*Fleet, pl *Planet)
 		var fireOrder []shotKey
 		shots := map[*combatant]int{}
 		for _, u := range units {
-			if u.alive() {
+			if u.alive() && (only == nil || only(u)) {
 				shots[u] = u.count
 			}
 		}
@@ -402,11 +391,67 @@ func (g *Game) battle(rng *rand.Rand, x, y float64, fleets []*Fleet, pl *Planet)
 				}
 			}
 		}
-		br := BattleRound{Units: snapshot(units)}
+		var out []Shot
 		for _, k := range fireOrder {
-			br.Shots = append(br.Shots, *fire[k])
+			out = append(out, *fire[k])
 		}
-		rec.Rounds = append(rec.Rounds, br)
+		return out
+	}
+
+	// Ambush: cloaked fleets no enemy here saw coming close in unopposed
+	// and fire a free round before anyone can react.
+	ambush := false
+	for _, u := range units {
+		if u.ambush && u.armed() {
+			ambush = true
+			if t := nearestEnemy(u, units, math.MaxFloat64); t != nil {
+				if d, want := u.dist(t), u.maxRange*0.95; d > want {
+					u.x, u.y = t.x+(u.x-t.x)*want/d, t.y+(u.y-t.y)*want/d
+				}
+			}
+		}
+	}
+	if ambush && battleContinues(units) {
+		shots := fireRound(func(u *combatant) bool { return u.ambush })
+		rec.Rounds = append(rec.Rounds, BattleRound{Units: snapshot(units), Shots: shots, Ambush: true})
+	}
+
+	rounds := 0
+	for round := 1; round <= battleRounds; round++ {
+		if !battleContinues(units) {
+			break
+		}
+		rounds = round
+		for _, u := range units {
+			if u.alive() {
+				u.shield = math.Min(u.shieldMax, u.shield+u.regen)
+			}
+		}
+		// Movement is decided from the positions at the start of the round.
+		type move struct {
+			u    *combatant
+			x, y float64
+		}
+		var moves []move
+		for _, u := range units {
+			if !u.alive() || u.planet != nil || u.speed <= 0 {
+				continue
+			}
+			nx, ny := u.tactic(units)
+			moves = append(moves, move{u, nx, ny})
+		}
+		for _, m := range moves {
+			m.u.x, m.u.y = m.x, m.y
+			// The battlefield has an edge: armed ships can't retreat forever.
+			if r := math.Hypot(m.u.x, m.u.y); m.u.armed() && r > arenaRadius {
+				m.u.x, m.u.y = m.u.x*arenaRadius/r, m.u.y*arenaRadius/r
+			}
+			if !m.u.armed() && math.Hypot(m.u.x, m.u.y) >= escapeDistance {
+				m.u.fled = true
+			}
+		}
+		shots := fireRound(nil)
+		rec.Rounds = append(rec.Rounds, BattleRound{Units: snapshot(units), Shots: shots})
 		if battleTrace != nil {
 			battleTrace(round, units)
 		}
@@ -567,6 +612,7 @@ func (g *Game) reportBattle(x, y float64, pl *Planet, units []*combatant, rounds
 		if f := fled[o]; len(f) > 0 {
 			msg += " Escaped: " + strings.Join(f, ", ") + "."
 		}
+		msg += ambushNote(units, o)
 		msg += damageSummary(units, o)
 		msg += outrangedNote(units, o)
 		g.Players[o].Message(msg)
@@ -652,6 +698,32 @@ func thousands(v float64) string {
 	s := fmt.Sprint(n)
 	for i := len(s) - 3; i > 0; i -= 3 {
 		s = s[:i] + "," + s[i:]
+	}
+	return s
+}
+
+// ambushNote tells a player that their cloaked ships struck first, or that
+// unseen enemies did.
+func ambushNote(units []*combatant, o int) string {
+	var ours, theirs []string
+	seen := map[string]bool{}
+	for _, u := range units {
+		if !u.ambush || !u.armed() {
+			continue
+		}
+		if u.owner == o {
+			ours = append(ours, u.name)
+		} else if !seen[u.hull] {
+			seen[u.hull] = true
+			theirs = append(theirs, u.hull)
+		}
+	}
+	s := ""
+	if len(ours) > 0 {
+		s += " Ambush! Unseen, our cloaked " + strings.Join(ours, ", ") + " closed in and struck first."
+	}
+	if len(theirs) > 0 {
+		s += " We were ambushed: cloaked enemy " + strings.Join(theirs, ", ") + " struck from hiding before we could react."
 	}
 	return s
 }

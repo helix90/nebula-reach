@@ -298,7 +298,11 @@ class BattleViewer {
     }
 
     // Overlay, controls and side panel.
-    const label = st.round === 0 ? 'Deployment' : `Round ${st.round} of ${this.maxT}${st.moving ? ' — moving' : st.fire > 0 && st.fire < 1 ? ' — firing' : ''}`;
+    // An ambush adds a free opening round before round 1.
+    const amb = this.b.rounds[1] && this.b.rounds[1].ambush ? 1 : 0;
+    const phase = st.moving ? ' — moving' : st.fire > 0 && st.fire < 1 ? ' — firing' : '';
+    const label = st.round === 0 ? 'Deployment' : amb && st.round === 1 ? `Ambush — unseen cloaked ships strike first${phase}`
+      : `Round ${st.round - amb} of ${this.maxT - amb}${phase}`;
     this.el.querySelector('.battle-round').textContent = label;
     this.slider.value = this.t;
     this.el.querySelector('[data-act=play]').textContent = this.playing ? '⏸ Pause' : '▶ Play';

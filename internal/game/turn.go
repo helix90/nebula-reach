@@ -42,8 +42,10 @@ func (g *Game) GenerateTurn() {
 			g.runAI(p)
 		}
 	}
+	g.unseen = g.unseenCloaked()
 	g.moveFleets()
 	g.resolveCombat(rng)
+	g.unseen = nil
 	g.bombPlanets()
 	g.blightPlanets()
 	g.attackStations()
@@ -65,6 +67,33 @@ func (g *Game) GenerateTurn() {
 }
 
 // ---- Movement ----
+
+// unseenCloaked lists, for each cloaked fleet, the empires whose scanners
+// can't detect it right now.
+func (g *Game) unseenCloaked() map[int]map[int]bool {
+	out := map[int]map[int]bool{}
+	sc := map[int][][3]float64{}
+	for _, f := range g.Fleets {
+		if g.FleetStats(f).Stealth == 0 {
+			continue
+		}
+		for _, p := range g.Players {
+			if p.ID == f.Owner || p.Eliminated {
+				continue
+			}
+			if _, ok := sc[p.ID]; !ok {
+				sc[p.ID] = g.scanners(p)
+			}
+			if _, d := g.fleetSeen(p, sc[p.ID], f); !d {
+				if out[f.ID] == nil {
+					out[f.ID] = map[int]bool{}
+				}
+				out[f.ID][p.ID] = true
+			}
+		}
+	}
+	return out
+}
 
 // moveFleets moves every fleet, then records how far each moved, so other
 // empires can see its heading and speed.
