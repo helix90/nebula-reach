@@ -114,6 +114,7 @@ type EmpireTotals struct {
 	Pop       int      `json:"pop"`
 	Resources int      `json:"resources"`
 	Research  int      `json:"research"`
+	Upkeep    int      `json:"upkeep"` // station upkeep, taken from research
 	Minerals  Minerals `json:"minerals"`
 	Ships     int      `json:"ships"`
 }
@@ -168,15 +169,18 @@ type StationView struct {
 	Stock    *Minerals `json:"stock,omitempty"`
 	Yield    *Minerals `json:"yield,omitempty"`
 	Dock     bool      `json:"dock,omitempty"`
+	Hull     string    `json:"hull,omitempty"`
+	Armed    bool      `json:"armed,omitempty"`
 	// Own stations only.
-	Queue        []QueueItem     `json:"queue,omitempty"`
-	Working      bool            `json:"working,omitempty"` // dock: refuelling and building
-	DockRate     int             `json:"dockRate,omitempty"`
-	DrillTier    int             `json:"drillTier,omitempty"`
-	StorageLevel int             `json:"storageLevel,omitempty"`
-	Upgrade      *StationUpgrade `json:"upgrade,omitempty"`
-	Options      []StationOption `json:"options,omitempty"`
-	PaysFrom     string          `json:"paysFrom,omitempty"`
+	Stats    *DesignStats    `json:"stats,omitempty"`
+	Upkeep   int             `json:"upkeep,omitempty"`
+	Queue    []QueueItem     `json:"queue,omitempty"`
+	Working  bool            `json:"working,omitempty"` // dock: refuelling and building
+	DockRate int             `json:"dockRate,omitempty"`
+	Design   *Design         `json:"design,omitempty"`
+	Upgrade  *StationUpgrade `json:"upgrade,omitempty"`
+	Options  []StationOption `json:"options,omitempty"`
+	PaysFrom string          `json:"paysFrom,omitempty"`
 }
 
 func (g *Game) Summary() []PlayerSummary {
@@ -287,6 +291,7 @@ func (g *Game) ViewFor(p *Player) GameView {
 	}
 
 	sc := g.scanners(p)
+	me.Totals.Upkeep = g.StationUpkeep(p.ID)
 	for _, s := range g.Stations {
 		pl := g.Planet(s.PlanetID)
 		own := s.Owner == p.ID
@@ -294,13 +299,20 @@ func (g *Game) ViewFor(p *Player) GameView {
 			continue
 		}
 		sv := StationView{ID: s.ID, Owner: s.Owner, Name: s.Name, PlanetID: s.PlanetID, X: pl.X, Y: pl.Y, Own: own, Armor: s.Armor, MaxArmor: s.MaxArmor, Dock: s.Dock}
+		if s.Design != nil {
+			ds := s.Design.Stats()
+			sv.Hull, sv.Armed = HullByID(s.Design.Hull).Name, ds.Damage > 0
+			if own {
+				sv.Stats, sv.Upkeep = &ds, ds.Upkeep
+			}
+		}
 		if own && s.Dock {
 			sv.Queue, sv.Working, sv.DockRate = s.Queue, g.dockServes(pl, s.Owner), DockRate
 		}
 		if own {
 			stock, yield := s.Stock, g.StationYield(s)
 			sv.Mining, sv.Cap, sv.Scan, sv.Stock, sv.Yield = s.Mining, s.Cap, s.Scan, &stock, &yield
-			sv.DrillTier, sv.StorageLevel, sv.Upgrade = s.DrillTier, s.StorageLevel, s.Upgrade
+			sv.Upgrade, sv.Design = s.Upgrade, s.Design
 			sv.Options, sv.PaysFrom = g.StationOptions(s), g.stationFundsName(s)
 		}
 		v.Stations = append(v.Stations, sv)

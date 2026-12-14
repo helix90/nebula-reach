@@ -100,7 +100,7 @@ func (g *Game) bestComponent(p *Player, kind string, better func(a, b *Component
 	var best *Component
 	for i := range Components {
 		c := &Components[i]
-		if c.Kind == kind && p.CanUse(c) && (best == nil || better(c, best)) {
+		if c.Kind == kind && p.CanUse(c) && !c.StationOnly && !c.Obsolete && (best == nil || better(c, best)) {
 			best = c
 		}
 	}
@@ -141,7 +141,7 @@ func (g *Game) aiDesigns(p *Player) {
 				n++
 			}
 		}
-		if n > 0 && p.HasTech(h.Req) {
+		if n > 0 && p.HasTech(h.Req) && !h.Station {
 			hulls = append(hulls, h)
 		}
 	}
@@ -242,27 +242,8 @@ func (g *Game) aiDesigns(p *Player) {
 		}
 		p.addDesign("AI Miner", "miningbarge", tankEngine, drill, drill, hold)
 	}
-	// Station ship: a kit plus the best drill.
-	if kit := g.bestComponent(p, KindStation, func(a, b *Component) bool { return a.Mining > b.Mining }); kit != "" && drill != "" && hold != "" {
-		ss := p.designByName("AI Station Ship")
-		if ss == nil || ss.Slots[0] != tankEngine || ss.Slots[1] != kit || ss.Slots[2] != drill {
-			if ss != nil {
-				ss.Name = "AI Station Ship (old)"
-			}
-			p.addDesign("AI Station Ship", "miningbarge", tankEngine, kit, drill, hold)
-		}
-	}
-	// Dock ship: a dock kit plus a drill, so the forward dock mines the
-	// minerals it builds with.
-	if ComponentByID("dockkit") != nil && p.CanUse(ComponentByID("dockkit")) && drill != "" && hold != "" {
-		ds := p.designByName("AI Dock Ship")
-		if ds == nil || ds.Slots[0] != tankEngine || ds.Slots[2] != drill {
-			if ds != nil {
-				ds.Name = "AI Dock Ship (old)"
-			}
-			p.addDesign("AI Dock Ship", "miningbarge", tankEngine, "dockkit", drill, hold)
-		}
-	}
+	// Stations: a mining outpost, and a dock platform for the front.
+	g.aiStationDesigns(p)
 	// Scouts use the race's best scanner and engine.
 	scan := g.bestComponent(p, KindScanner, func(a, b *Component) bool { return a.Scan > b.Scan })
 	scoutEngine := engine
@@ -357,13 +338,15 @@ func (g *Game) aiProduction(p *Player) {
 	for _, t := range g.aiThreats(p, g.aiVisibleEnemies(p)) {
 		threats[t.pl.ID] = true
 	}
-	scouts := g.aiCountShips(p, func(s DesignStats) bool { return s.Damage == 0 && !s.CanColonize && s.Cargo == 0 && !s.Tanker })
+	scouts := g.aiCountShips(p, func(s DesignStats) bool {
+		return s.Damage == 0 && !s.CanColonize && s.Cargo == 0 && !s.Tanker && !s.Station
+	})
 	tankers := g.aiCountShips(p, func(s DesignStats) bool { return s.Tanker })
 	tanker := p.designByName("AI Tanker")
 	miner := p.designByName("AI Miner")
 	miners := g.aiCountShips(p, func(s DesignStats) bool { return s.Mining > 0 && !s.Station })
-	stationShip := p.designByName("AI Station Ship")
-	dockShip := p.designByName("AI Dock Ship")
+	stationShip := p.designByName("AI Outpost")
+	dockShip := p.designByName("AI Dock")
 	docks := g.aiCountShips(p, func(s DesignStats) bool { return s.Dock })
 	for _, s := range g.Stations {
 		if s.Owner == p.ID && s.Dock {
@@ -393,7 +376,7 @@ func (g *Game) aiProduction(p *Player) {
 	// and another whenever a fleet is stranded.
 	wantTankers := 0
 	if g.Turn > 15 {
-		wantTankers = min(3, 1+len(g.aiStranded(p))+g.aiCountShips(p, func(s DesignStats) bool { return s.Damage > 0 })/12)
+		wantTankers = min(3, 1+len(g.aiStranded(p))+g.aiCountShips(p, func(s DesignStats) bool { return s.Damage > 0 && !s.Packed })/12)
 	}
 	colonizers := g.aiCountShips(p, func(s DesignStats) bool { return s.CanColonize })
 	targets := len(g.aiColonyTargets(p))
@@ -841,20 +824,68 @@ func (g *Game) aiNearest(f *Fleet, cands []*Planet, skip map[int]bool, bonus fun
 	return cs[0].pl
 }
 
-// aiStationUpgrades installs station upgrades whenever they are affordable,
-// preferring drills, and storage once a station's hold is filling up.
+// aiStationUpgrades refits stations to our current station design for
+// their role whenever the refit is affordable.
 func (g *Game) aiStationUpgrades(p *Player) {
 	for _, s := range g.Stations {
-		if s.Owner != p.ID || s.Upgrade != nil {
+		if s.Owner != p.ID || s.Upgrade != nil || s.Design == nil {
 			continue
 		}
-		full := s.Stock.Total() > s.Cap*3/4
+		want := p.designByName("AI Outpost")
+		if s.Dock {
+			want = p.designByName("AI Dock")
+		}
+		if want == nil || sameLayout(want, s.Design) || HullByID(want.Hull).Armor < HullByID(s.Design.Hull).Armor {
+			continue
+		}
 		for _, o := range g.StationOptions(s) {
-			if o.OK && (o.Kind == UpgradeDrill || full) {
+			if o.OK && o.DesignID == want.ID {
 				_ = g.UpgradeStation(p, s.ID, o.Kind)
 				break
 			}
 		}
+	}
+}
+
+// bestStationPart is the best part of a kind a station can carry, station-only
+// parts included.
+func (g *Game) bestStationPart(p *Player, kind string, better func(a, b *Component) bool) string {
+	var best *Component
+	for i := range Components {
+		c := &Components[i]
+		if c.Kind == kind && p.CanUse(c) && !c.Obsolete && stationAccepts(c.Kind) && (best == nil || better(c, best)) {
+			best = c
+		}
+	}
+	if best == nil {
+		return ""
+	}
+	return best.ID
+}
+
+// aiStationDesigns keeps the AI's station designs current: "AI Outpost"
+// mines with a light battery, "AI Dock" is a gun platform with a dock.
+func (g *Game) aiStationDesigns(p *Player) {
+	weapon := g.bestStationPart(p, KindWeapon, func(a, b *Component) bool { return weaponScore(a) > weaponScore(b) })
+	drill := g.bestStationPart(p, KindMining, func(a, b *Component) bool { return a.Mining > b.Mining })
+	armor := g.bestStationPart(p, KindArmor, func(a, b *Component) bool { return a.Armor > b.Armor })
+	set := func(name, hull string, slots ...string) {
+		cur := p.designByName(name)
+		if cur != nil && cur.Hull == hull && equalSlots(cur.Slots, slots) {
+			return
+		}
+		if cur != nil && !g.designInUse(p, cur.ID) {
+			_ = g.DeleteDesign(p, cur.ID)
+		} else if cur != nil {
+			cur.Name = name + " (old)"
+		}
+		p.addDesign(name, hull, slots...)
+	}
+	if drill != "" {
+		set("AI Outpost", "outpost", weapon, "drillrig", drill)
+	}
+	if dock := ComponentByID("dockmodule"); p.CanUse(dock) && p.HasTech(HullByID("platform").Req) {
+		set("AI Dock", "platform", weapon, weapon, weapon, "dockmodule", drill, armor)
 	}
 }
 
@@ -909,7 +940,7 @@ func (g *Game) aiFrontSite(p *Player) *Planet {
 		if in == nil || in.Owner >= 0 {
 			continue
 		}
-		if s := g.StationAt(pl.ID); s != nil && (s.Owner != p.ID || s.Dock) {
+		if g.StationAt(pl.ID) != nil {
 			continue
 		}
 		own := g.aiNearestOwn(p, pl.X, pl.Y)

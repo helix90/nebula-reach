@@ -244,10 +244,13 @@ type DesignStats struct {
 	FuelRange float64 `json:"fuelRange"` // light-years on a full tank at the efficient warp (0 = unlimited)
 	Tanker    bool    `json:"tanker"`    // can refuel other fleets
 	Mining    int     `json:"mining"`    // kT per mineral per turn at 100% concentration
-	Station   bool    `json:"station"`   // can deploy as a mining station
+	Station   bool    `json:"station"`   // can deploy as a station
 	Dock      bool    `json:"dock"`      // can deploy an orbital dock
-	Blight    int     `json:"blight"`    // bio-weapon environment points per turn
-	Stealth   int     `json:"stealth"`   // best cloak, before racial stealth
+	// Packed designs are stations under tow: slow, unarmed until deployed.
+	Packed  bool `json:"packed,omitempty"`
+	Upkeep  int  `json:"upkeep,omitempty"` // resources per turn once deployed
+	Blight  int  `json:"blight"`           // bio-weapon environment points per turn
+	Stealth int  `json:"stealth"`          // best cloak, before racial stealth
 }
 
 func (d *Design) Stats() DesignStats {
@@ -262,6 +265,7 @@ func (d *Design) Stats() DesignStats {
 	s.Cargo = h.Cargo
 	s.Tanker = h.Refuel
 	s.Cost = BuildCost{h.Cost, h.Minerals}
+	s.Packed, s.Station, s.Upkeep = h.Station, h.Station, h.Upkeep
 	minIdeal, minMax := 0, 0
 	bonus := 0.0
 	allScoop := true
@@ -333,7 +337,10 @@ func (d *Design) Stats() DesignStats {
 		}
 	}
 	s.IdealWarp, s.MaxWarp = minIdeal, minMax
-	if s.Engines > 0 && allScoop {
+	if s.Packed {
+		s.IdealWarp, s.MaxWarp = TowWarp, TowWarp
+		s.Ramscoop = true
+	} else if s.Engines > 0 && allScoop {
 		s.Ramscoop = true
 		s.FuelEff = 0
 	} else if s.Engines > 0 {
@@ -416,7 +423,7 @@ func (p *Player) raceAllows(c *Component) bool {
 // CanResearch reports whether a branch component may be chosen as a research
 // project: it is not yet known, the field level is met and a parent is known.
 func (p *Player) CanResearch(c *Component) bool {
-	if len(c.Parents) == 0 || p.Unlocked[c.ID] || !p.raceAllows(c) || !p.HasTech(c.Req) {
+	if len(c.Parents) == 0 || c.Obsolete || p.Unlocked[c.ID] || !p.raceAllows(c) || !p.HasTech(c.Req) {
 		return false
 	}
 	for _, par := range c.Parents {
@@ -461,6 +468,24 @@ func (g *Game) Migrate() bool {
 				}
 			}
 		}
+	}
+	if g.Version < 3 {
+		// Version 3 replaced station kits with station hulls.
+		if g.Status == StatusActive {
+			for _, p := range g.Players {
+				if !p.IsAI && p.designByName("Mining Outpost") == nil {
+					p.addDesign("Mining Outpost", "outpost", "", "drillrig", "mininglaser")
+				}
+				if !p.Eliminated {
+					p.Message("New: space stations. Design one on a station hull (Outpost, Platform, Starbase, Citadel) with station-only parts such as Orbital Batteries, Fortress Plating and Dock Modules. Build it packed at a planet, tow it to a planet or asteroid field and give it the Build station order. Stations fight in every battle at their planet and can be refitted to newer designs. Our existing stations have been converted.")
+				}
+			}
+		}
+	}
+	if g.convertStations() {
+		changed = true
+	}
+	if g.Version < CurrentVersion {
 		g.Version = CurrentVersion
 		changed = true
 	}
@@ -627,6 +652,7 @@ type FleetStats struct {
 	Mining   int         `json:"mining"`  // mining rate (kT per mineral per turn at 100%)
 	Station  bool        `json:"station"` // carries a station kit
 	Dock     bool        `json:"dock"`    // carries an orbital dock kit
+	Packed   bool        `json:"packed"`  // carries a packed station
 	Blight   int         `json:"blight"`
 	// Stealth is the fleet's stealth percentage (its least stealthy ship,
 	// racial stealth included) before the viewer's Electronics.
@@ -648,7 +674,9 @@ func (g *Game) FleetStats(f *Fleet) FleetStats {
 		fs.Ships += s.Count
 		fs.Mass += ds.Mass * s.Count
 		fs.FuelCap += ds.Fuel * s.Count
-		fs.Mining += ds.Mining * s.Count
+		if !ds.Packed {
+			fs.Mining += ds.Mining * s.Count
+		}
 		fs.Blight += ds.Blight * s.Count
 		st := min(MaxStealth, ds.Stealth+owner.RaceStealth())
 		if fs.Ships == s.Count || st < fs.Stealth {
@@ -656,11 +684,15 @@ func (g *Game) FleetStats(f *Fleet) FleetStats {
 		}
 		fs.Station = fs.Station || ds.Station
 		fs.Dock = fs.Dock || ds.Dock
+		fs.Packed = fs.Packed || ds.Packed
 		fs.Tanker = fs.Tanker || ds.Tanker
 		fs.CargoCap += ds.Cargo * s.Count
-		fs.Damage += ds.Damage * s.Count
 		fs.Armor += ds.Armor * s.Count
-		fs.Shield += ds.Shield * s.Count
+		if !ds.Packed {
+			// Packed stations can't fire or raise shields until deployed.
+			fs.Damage += ds.Damage * s.Count
+			fs.Shield += ds.Shield * s.Count
+		}
 		if ds.Scan > fs.Scan {
 			fs.Scan = ds.Scan
 		}
@@ -814,7 +846,7 @@ func (g *Game) MiningYield(f *Fleet, pl *Planet) Minerals {
 }
 
 // CurrentVersion is the save format written by this build.
-const CurrentVersion = 2
+const CurrentVersion = 3
 
 // Station is a permanent mining station orbiting a planet or asteroid field.
 type Station struct {
@@ -831,18 +863,19 @@ type Station struct {
 	Built    int      `json:"built"`
 	// Upgrades installed, and the one being installed.
 	// An orbital dock refuels our fleets and builds ships from its storage.
-	Dock         bool            `json:"dock,omitempty"`
-	Queue        []QueueItem     `json:"queue,omitempty"`
-	DrillTier    int             `json:"drillTier,omitempty"`
-	StorageLevel int             `json:"storageLevel,omitempty"`
-	Upgrade      *StationUpgrade `json:"upgrade,omitempty"`
+	Dock    bool            `json:"dock,omitempty"`
+	Queue   []QueueItem     `json:"queue,omitempty"`
+	Upgrade *StationUpgrade `json:"upgrade,omitempty"`
+	// Design is the station design it was deployed or last refitted to.
+	Design *Design `json:"design,omitempty"`
 }
 
 // StationUpgrade is an upgrade being installed on a station.
 type StationUpgrade struct {
-	Kind      string `json:"kind"` // "drill" or "storage"
-	Name      string `json:"name"`
-	TurnsLeft int    `json:"turnsLeft"`
+	Kind      string  `json:"kind"` // "refit"
+	Name      string  `json:"name"`
+	TurnsLeft int     `json:"turnsLeft"`
+	Design    *Design `json:"design,omitempty"` // the design being refitted to
 }
 
 // StationAt returns the station orbiting a planet, if any.
@@ -869,76 +902,18 @@ func (g *Game) StationYield(s *Station) Minerals {
 	return out
 }
 
-// ---- Station upgrades ----
+// ---- Station refits ----
 
-const (
-	UpgradeDrill   = "drill"
-	UpgradeStorage = "storage"
-)
-
-// stationDrills are the drill refits, in order. Each needs its mining part.
-var stationDrills = []string{"stripminer", "coredrill", "gravharvester"}
-
-// stationStorage gives the Construction level each storage bay needs.
-var stationStorage = []int{0, 3, 6, 10}
-
-const storageBay = 400 // kT per bay
-
-// StationOption describes the next upgrade on one track.
+// StationOption describes a refit open to a station.
 type StationOption struct {
-	Kind   string   `json:"kind"`
-	Name   string   `json:"name"`
-	Effect string   `json:"effect"`
-	Cost   Minerals `json:"cost"`
-	Turns  int      `json:"turns"`
-	OK     bool     `json:"ok"`
-	Reason string   `json:"reason,omitempty"`
-}
-
-// stationDrillRate is the mining rate of a station refitted with a drill part:
-// as if deployed from a kit ship carrying two of them.
-func stationDrillRate(c *Component) int { return 2 * (10 + 2*c.Mining) }
-
-// StationOptions lists the next drill and storage upgrades for a station.
-func (g *Game) StationOptions(s *Station) []StationOption {
-	p := g.Player(s.Owner)
-	if p == nil {
-		return nil
-	}
-	var out []StationOption
-	if s.DrillTier < len(stationDrills) {
-		c := ComponentByID(stationDrills[s.DrillTier])
-		o := StationOption{Kind: UpgradeDrill, Name: c.Name + " refit", Turns: 3,
-			Effect: fmt.Sprintf("mining %d → %d kT per mineral per turn", s.Mining, max(s.Mining, stationDrillRate(c))),
-			Cost:   Minerals{c.Minerals[0] * 10, c.Minerals[1] * 10, c.Minerals[2] * 10}}
-		if !p.CanUse(c) {
-			o.Reason = "research " + c.Name + " first"
-		}
-		out = append(out, o)
-	}
-	if s.StorageLevel < len(stationStorage) {
-		lvl := s.StorageLevel + 1
-		o := StationOption{Kind: UpgradeStorage, Name: "Storage Bay " + []string{"I", "II", "III", "IV"}[s.StorageLevel], Turns: 2,
-			Effect: fmt.Sprintf("storage %d → %d kT, +60 armor", s.Cap, s.Cap+storageBay),
-			Cost:   Minerals{50 * lvl, 15 * lvl, 25 * lvl}}
-		if need := stationStorage[s.StorageLevel]; p.Tech[FieldConstruction] < need {
-			o.Reason = fmt.Sprintf("needs Construction %d", need)
-		}
-		out = append(out, o)
-	}
-	for i := range out {
-		o := &out[i]
-		switch {
-		case o.Reason != "":
-		case s.Upgrade != nil:
-			o.Reason = "already installing " + s.Upgrade.Name
-		case !g.stationFunds(s).Covers(o.Cost):
-			o.Reason = "not enough minerals " + g.stationFundsName(s)
-		default:
-			o.OK = true
-		}
-	}
-	return out
+	Kind     string   `json:"kind"`
+	DesignID int      `json:"designId,omitempty"`
+	Name     string   `json:"name"`
+	Effect   string   `json:"effect"`
+	Cost     Minerals `json:"cost"`
+	Turns    int      `json:"turns"`
+	OK       bool     `json:"ok"`
+	Reason   string   `json:"reason,omitempty"`
 }
 
 // Covers reports whether m holds at least c of every mineral.

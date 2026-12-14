@@ -720,9 +720,9 @@ func TestMiningStations(t *testing.T) {
 			rock = pl
 		}
 	}
-	ship := p.designByName("Station Ship")
-	if ship == nil || !ship.Stats().Station {
-		t.Fatal("expected a Station Ship design")
+	ship := p.designByName("Mining Outpost")
+	if ship == nil || !ship.Stats().Station || !ship.Stats().Packed {
+		t.Fatal("expected a Mining Outpost design")
 	}
 	deploy := func(pl *Planet) *Fleet {
 		f := g.newFleet(p.ID, "Builder", pl.X, pl.Y)
@@ -785,15 +785,16 @@ func TestMiningStations(t *testing.T) {
 	gun := enemy.addDesign("Gun", "corvette", "ion", "pulse", "pulse", "steel")
 	raid := g.newFleet(enemy.ID, "Raid", rock.X, rock.Y)
 	raid.Stacks = []Stack{{gun.ID, 3}}
+	rng := rand.New(rand.NewSource(1))
 	for i := 0; i < 50 && g.StationAt(rock.ID) != nil; i++ {
-		g.attackStations()
+		g.resolveCombat(rng)
 	}
 	if g.StationAt(rock.ID) != nil || g.StationAt(home.ID) == nil {
 		t.Error("the raided station should be destroyed, the other kept")
 	}
 }
 
-func TestStationUpgrades(t *testing.T) {
+func TestStationRefits(t *testing.T) {
 	g := newTestGame(t, 1, 0, "small")
 	p := g.Players[0]
 	var rock *Planet
@@ -804,55 +805,68 @@ func TestStationUpgrades(t *testing.T) {
 		}
 	}
 	f := g.newFleet(p.ID, "Builder", rock.X, rock.Y)
-	f.Stacks = []Stack{{p.designByName("Station Ship").ID, 1}}
+	f.Stacks = []Stack{{p.designByName("Mining Outpost").ID, 1}}
 	g.buildStation(f, rock)
 	s := g.StationAt(rock.ID)
+	if s == nil || s.Design == nil || s.Name != rock.Name+" Outpost" {
+		t.Fatalf("station %+v", s)
+	}
+	if len(g.StationOptions(s)) != 0 {
+		t.Fatal("no other station designs yet, so no refits")
+	}
+	p.Tech[FieldConstruction], p.Tech[FieldWeapons] = 4, 1
+	armed := p.addDesign("Armed Outpost", "outpost", "battery", "drillrig", "drillrig")
 	opts := g.StationOptions(s)
-	if len(opts) != 2 || opts[0].OK || opts[1].OK {
-		t.Fatalf("a new station can't afford or use upgrades yet: %+v", opts)
+	if len(opts) != 1 || opts[0].OK || opts[0].DesignID != armed.ID {
+		t.Fatalf("refit can't be afforded yet: %+v", opts)
 	}
-	if err := g.UpgradeStation(p, s.ID, UpgradeStorage); err == nil {
-		t.Error("upgrade without minerals should fail")
+	// Only the new parts are paid for: a battery and a drill rig.
+	want := ComponentByID("battery").Minerals.Add(ComponentByID("drillrig").Minerals)
+	if opts[0].Cost != want || opts[0].Turns != refitTurns {
+		t.Errorf("refit cost %v in %d turns, want %v", opts[0].Cost, opts[0].Turns, want)
 	}
-
-	// Storage bay I paid for from the station's own stock.
+	if err := g.UpgradeStation(p, s.ID, opts[0].Kind); err == nil {
+		t.Error("refit without minerals should fail")
+	}
 	s.Stock = Minerals{500, 500, 500}
-	if err := g.UpgradeStation(p, s.ID, UpgradeStorage); err != nil {
+	if err := g.UpgradeStation(p, s.ID, opts[0].Kind); err != nil {
 		t.Fatal(err)
 	}
-	if s.Stock != (Minerals{450, 485, 475}) || s.Upgrade == nil {
+	if s.Stock != (Minerals{500, 500, 500}).Sub(want) || s.Upgrade == nil {
 		t.Errorf("stock after paying %v", s.Stock)
 	}
-	if err := g.UpgradeStation(p, s.ID, UpgradeStorage); err == nil {
-		t.Error("only one upgrade at a time")
+	if err := g.UpgradeStation(p, s.ID, opts[0].Kind); err == nil {
+		t.Error("only one refit at a time")
 	}
-	cap, armor := s.Cap, s.MaxArmor
-	g.progressUpgrade(s)
-	g.progressUpgrade(s)
-	if s.Cap != cap+storageBay || s.MaxArmor != armor+60 || s.StorageLevel != 1 || s.Upgrade != nil {
-		t.Errorf("storage upgrade not installed: %+v", s)
-	}
-	// Bay II needs Construction 3.
-	if o := g.StationOptions(s)[1]; o.OK || o.Reason == "" {
-		t.Errorf("bay II should need tech: %+v", o)
-	}
-
-	// Drill refits need the researched part.
-	if o := g.StationOptions(s)[0]; o.OK {
-		t.Error("strip drills need research")
-	}
-	p.Tech[FieldConstruction] = 4
-	p.Unlocked["stripminer"] = true
-	if err := g.UpgradeStation(p, s.ID, UpgradeDrill); err != nil {
+	// Deleting the design doesn't stop a refit under way.
+	if err := g.DeleteDesign(p, armed.ID); err != nil {
 		t.Fatal(err)
 	}
-	for i := 0; i < 3; i++ {
+	for i := 0; i < refitTurns; i++ {
 		g.progressUpgrade(s)
 	}
-	if s.Mining != stationDrillRate(ComponentByID("stripminer")) || s.DrillTier != 1 {
-		t.Errorf("drill refit: mining %d tier %d", s.Mining, s.DrillTier)
+	if s.Upgrade != nil || s.Mining != 2*(10+10) || s.Design.Stats().Damage == 0 {
+		t.Errorf("refit not installed: mining %d, design %+v", s.Mining, s.Design)
 	}
-	if v := g.ViewFor(p); len(v.Stations) != 1 || len(v.Stations[0].Options) != 2 || v.Stations[0].PaysFrom == "" {
+	// A bigger hull takes longer and renames the station.
+	plat := p.addDesign("Platform", "platform", "battery", "", "", "drillrig", "drillrig", "fortress")
+	var o StationOption
+	for _, x := range g.StationOptions(s) {
+		if x.DesignID == plat.ID {
+			o = x
+		}
+	}
+	if o.Turns != rehullTurns || !o.OK {
+		t.Fatalf("rehull option %+v", o)
+	}
+	_ = g.UpgradeStation(p, s.ID, o.Kind)
+	for i := 0; i < rehullTurns; i++ {
+		g.progressUpgrade(s)
+	}
+	if s.Name != rock.Name+" Platform" || s.MaxArmor != 600+250 {
+		t.Errorf("after rehull: %s with %d armor", s.Name, s.MaxArmor)
+	}
+	if v := g.ViewFor(p); len(v.Stations) != 1 || v.Stations[0].Design == nil || v.Stations[0].PaysFrom == "" {
 		t.Errorf("station view %+v", v.Stations)
 	}
 }
@@ -998,7 +1012,7 @@ func TestLoadTasks(t *testing.T) {
 
 	// Loading at our station takes from its storage; elsewhere nothing.
 	sf := g.newFleet(p.ID, "Builder", rock.X, rock.Y)
-	sf.Stacks = []Stack{{p.designByName("Station Ship").ID, 1}}
+	sf.Stacks = []Stack{{p.designByName("Mining Outpost").ID, 1}}
 	g.buildStation(sf, rock)
 	st := g.StationAt(rock.ID)
 	st.Stock = Minerals{40, 0, 0}
@@ -1548,7 +1562,6 @@ func TestOrbitalDocks(t *testing.T) {
 	g := newTestGame(t, 2, 0, "small")
 	p, enemy := g.Players[0], g.Players[1]
 	p.Tech[FieldConstruction] = 5
-	p.Unlocked["dockkit"] = true
 	var rocks []*Planet
 	for _, pl := range g.Planets {
 		if pl.Asteroid {
@@ -1559,12 +1572,18 @@ func TestOrbitalDocks(t *testing.T) {
 		t.Skip("map has fewer than two asteroid fields")
 	}
 	rock, rock2 := rocks[0], rocks[1]
-	if err := g.ValidateDesign(p, &Design{Name: "Dock Ship", Hull: "miningbarge", Slots: []string{"ion", "dockkit", "", "cargopod"}}); err != nil {
+	if err := g.ValidateDesign(p, &Design{Name: "Dock Ship", Hull: "miningbarge", Slots: []string{"ion", "dockmodule", "", "cargopod"}}); err == nil {
+		t.Fatal("dock modules only fit stations")
+	}
+	if err := g.ValidateDesign(p, &Design{Name: "Old Kit", Hull: "miningbarge", Slots: []string{"ion", "stationkit", "", "cargopod"}}); err == nil {
+		t.Fatal("station kits are obsolete")
+	}
+	if err := g.ValidateDesign(p, &Design{Name: "Dock Platform", Hull: "platform", Slots: []string{"", "", "", "dockmodule", "", ""}}); err != nil {
 		t.Fatal(err)
 	}
-	dockShip := p.addDesign("Dock Ship", "miningbarge", "ion", "dockkit", "", "cargopod")
-	if st := dockShip.Stats(); !st.Dock || st.Station {
-		t.Fatalf("dock ship stats %+v", st)
+	dockShip := p.addDesign("Dock Platform", "platform", "", "", "", "dockmodule", "", "")
+	if st := dockShip.Stats(); !st.Dock || !st.Packed {
+		t.Fatalf("dock platform stats %+v", st)
 	}
 	deploy := func(d *Design, pl *Planet) {
 		f := g.newFleet(p.ID, "Builder", pl.X, pl.Y)
@@ -1578,11 +1597,11 @@ func TestOrbitalDocks(t *testing.T) {
 	if s == nil || !s.Dock || s.Mining != 0 {
 		t.Fatalf("dock %+v", s)
 	}
-	// A dock kit at our mining station adds a dock to it.
-	deploy(p.designByName("Station Ship"), rock2)
+	// One station per planet: a second one stays packed.
+	deploy(p.designByName("Mining Outpost"), rock2)
 	deploy(dockShip, rock2)
-	if s2 := g.StationAt(rock2.ID); s2 == nil || !s2.Dock || s2.Mining == 0 {
-		t.Fatalf("mining station with dock %+v", s2)
+	if s2 := g.StationAt(rock2.ID); s2 == nil || s2.Dock || len(g.Stations) != 2 {
+		t.Fatalf("second station at %s: %+v", rock2.Name, s2)
 	}
 	// It refuels our fleets.
 	scout := p.designByName("Scout")
@@ -1594,7 +1613,7 @@ func TestOrbitalDocks(t *testing.T) {
 	}
 	// Minerals unloaded there go into its storage.
 	hauler := g.newFleet(p.ID, "Hauler", rock.X, rock.Y)
-	hauler.Stacks = []Stack{{p.designByName("Station Ship").ID, 1}}
+	hauler.Stacks = []Stack{{p.designByName("Freighter").ID, 1}}
 	hauler.Cargo.Minerals = Minerals{40, 40, 40}
 	hauler.Waypoints = []Waypoint{{X: rock.X, Y: rock.Y, PlanetID: rock.ID, Warp: 5, Task: TaskUnload}}
 	g.arrivalTasks()
@@ -1637,11 +1656,10 @@ func TestAIForwardDocks(t *testing.T) {
 	p, enemy := g.Players[0], g.Players[1]
 	p.IsAI = true
 	p.Tech[FieldConstruction], p.Tech[FieldWeapons] = 6, 3
-	p.Unlocked["dockkit"] = true
 	g.aiDesigns(p)
-	ds := p.designByName("AI Dock Ship")
-	if ds == nil || !ds.Stats().Dock || ds.Stats().Mining == 0 {
-		t.Fatalf("AI dock ship %+v", ds)
+	ds := p.designByName("AI Dock")
+	if ds == nil || !ds.Stats().Dock || ds.Stats().Mining == 0 || ds.Stats().Damage == 0 {
+		t.Fatalf("AI dock %+v", ds)
 	}
 	// Let it see the whole galaxy, then look for a front site.
 	for _, pl := range g.Planets {

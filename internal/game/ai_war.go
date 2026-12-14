@@ -29,6 +29,19 @@ func defenseStrength(p *Player, defenses int) aiStrength {
 		d * defenseHP * (1 + 0.1*float64(p.Tech[FieldEnergy]))}
 }
 
+// stationStrength estimates a deployed station in battle.
+func (g *Game) stationStrength(st *Station) aiStrength {
+	if st == nil || st.Design == nil {
+		return aiStrength{}
+	}
+	ds := st.Design.Stats()
+	w := 1.0
+	if o := g.Player(st.Owner); o != nil {
+		w += 0.03 * float64(o.Tech[FieldWeapons])
+	}
+	return aiStrength{float64(ds.Damage) * w, float64(st.Armor + ds.Shield)}
+}
+
 // aiVisibleEnemies lists the armed enemy fleets p's scanners can see.
 func (g *Game) aiVisibleEnemies(p *Player) []*Fleet {
 	sc := g.scanners(p)
@@ -102,6 +115,9 @@ func (g *Game) aiTargetStrength(p *Player, pl *Planet, enemies []*Fleet) aiStren
 	s := g.aiNearStrength(enemies, pl.X, pl.Y, 30)
 	if in := p.Intel[pl.ID]; in != nil && in.Owner >= 0 && in.Owner != p.ID {
 		s = s.add(defenseStrength(p, in.Defenses))
+	}
+	if st := g.StationAt(pl.ID); st != nil && st.Owner != p.ID && p.Intel[pl.ID] != nil {
+		s = s.add(g.stationStrength(st))
 	}
 	return s
 }
@@ -192,6 +208,9 @@ func (g *Game) aiWarships(p *Player, home *Planet, warFleets []*Fleet) {
 	used := map[*Fleet]bool{}
 	for _, t := range g.aiThreats(p, enemies) {
 		ours := defenseStrength(p, t.pl.Defenses)
+		if st := g.StationAt(t.pl.ID); st != nil && st.Owner == p.ID {
+			ours = ours.add(g.stationStrength(st))
+		}
 		var best *Fleet
 		bestD := 0.0
 		for _, f := range ready {

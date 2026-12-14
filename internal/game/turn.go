@@ -48,7 +48,7 @@ func (g *Game) GenerateTurn() {
 	g.unseen = nil
 	g.bombPlanets()
 	g.blightPlanets()
-	g.attackStations()
+	g.repairStations()
 	g.arrivalTasks()
 	g.mining()
 	g.production()
@@ -479,8 +479,14 @@ func (g *Game) blockedTask(f *Fleet, wp Waypoint) bool {
 	if wp.Task != TaskColonize && wp.Task != TaskStation && !invading {
 		return false
 	}
-	h := g.orbitHolder(pl, f.Owner)
-	if h == nil {
+	holder := ""
+	if h := g.orbitHolder(pl, f.Owner); h != nil {
+		holder = g.FleetLabel(h, f.Owner)
+	} else if st := g.StationAt(wp.PlanetID); pl != nil && st != nil && st.Owner != f.Owner && st.Design != nil && st.Design.Stats().Damage > 0 {
+		// An armed enemy station holds its orbit just like warships.
+		holder = "the " + g.Players[st.Owner].Name + " station " + st.Name
+	}
+	if holder == "" {
 		return false
 	}
 	owner := g.Players[f.Owner]
@@ -490,7 +496,7 @@ func (g *Game) blockedTask(f *Fleet, wp Waypoint) bool {
 		return true
 	}
 	owner.Message(fmt.Sprintf("%s cannot %s %s while %s holds the orbit. It will try again next turn; clear the orbit or change its orders.",
-		f.Name, what, pl.Name, g.FleetLabel(h, f.Owner)))
+		f.Name, what, pl.Name, holder))
 	return true
 }
 
@@ -741,6 +747,7 @@ func (g *Game) production() {
 		leftover := g.buildQueue(pl, owner, avail)
 		resources[owner.ID] += research + leftover
 	}
+	g.stationUpkeep(resources)
 	g.dockProduction(resources)
 	for _, p := range g.Players {
 		if p.Eliminated {
@@ -1512,7 +1519,12 @@ func (g *Game) buildStation(f *Fleet, pl *Planet) {
 		owner.Message(fmt.Sprintf("%s cannot build a station at %s: another empire holds it.", f.Name, pl.Name))
 		return
 	}
-	// A dock kit adds a dock to our station here, or deploys a new one.
+	if g.deployStation(f, pl) {
+		return
+	}
+	// Ships from before station hulls carry kits: a dock kit adds a dock to
+	// our station here, or deploys a new one.
+	defer g.convertStations()
 	for i, st := range f.Stacks {
 		d := owner.Design(st.DesignID)
 		if d == nil || st.Count <= 0 || !d.Stats().Dock {
@@ -1566,7 +1578,7 @@ func (g *Game) buildStation(f *Fleet, pl *Planet) {
 		owner.Message(fmt.Sprintf("%s is operational, mining %d kT per mineral per turn at full concentration.", s.Name, s.Mining))
 		return
 	}
-	owner.Message(fmt.Sprintf("%s has no station kit to deploy.", f.Name))
+	owner.Message(fmt.Sprintf("%s has no packed station to deploy.", f.Name))
 }
 
 // stationMining runs every station: output goes straight onto the surface of
@@ -1608,83 +1620,25 @@ func (g *Game) stationMining() {
 	}
 }
 
-// attackStations lets armed enemy fleets that survived combat shoot at
-// stations with no armed defenders left.
-func (g *Game) attackStations() {
-	var out []*Station
+// repairStations has crews patch up a tenth of a station's armor each turn
+// no armed enemy sits in its orbit. Attacks on stations happen in battle.
+func (g *Game) repairStations() {
 	for _, s := range g.Stations {
 		pl := g.Planet(s.PlanetID)
-		if pl == nil {
+		if pl == nil || s.Armor >= s.MaxArmor {
 			continue
 		}
-		damage := map[int]int{}
-		raiders := map[int][]*Fleet{}
-		defended := false
+		hostile := false
 		for _, f := range g.Fleets {
-			if dist(f.X, f.Y, pl.X, pl.Y) > 0.01 {
-				continue
-			}
-			d := g.FleetStats(f).Damage
-			if f.Owner == s.Owner && d > 0 {
-				defended = true
-			} else if f.Owner != s.Owner && d > 0 {
-				damage[f.Owner] += d
-				raiders[f.Owner] = append(raiders[f.Owner], f)
+			if f.Owner != s.Owner && dist(f.X, f.Y, pl.X, pl.Y) < 0.01 && g.FleetStats(f).Damage > 0 {
+				hostile = true
+				break
 			}
 		}
-		owner := g.Players[s.Owner]
-		destroyed := false
-		if !defended {
-			for att, dmg := range damage {
-				if dmg <= 0 || destroyed {
-					continue
-				}
-				a := g.Players[att]
-				s.Armor -= dmg
-				if s.Armor <= 0 {
-					destroyed = true
-					a.Message(fmt.Sprintf("Our ships destroyed the %s %s.", owner.Name, s.Name))
-					owner.Message(fmt.Sprintf("%s was destroyed by %s.", s.Name, g.fleetLabels(raiders[att], owner.ID)))
-				} else {
-					a.Message(fmt.Sprintf("Our ships attacked the %s %s (%d/%d armor left).", owner.Name, s.Name, s.Armor, s.MaxArmor))
-					owner.Message(fmt.Sprintf("%s is under attack by %s: %d/%d armor left.", s.Name, g.fleetLabels(raiders[att], owner.ID), s.Armor, s.MaxArmor))
-				}
-			}
+		if !hostile {
+			s.Armor = min(s.MaxArmor, s.Armor+max(1, s.MaxArmor/10))
 		}
-		if destroyed {
-			continue
-		}
-		// Crews patch up damage between attacks.
-		if len(damage) == 0 || defended {
-			s.Armor = min(s.MaxArmor, s.Armor+s.MaxArmor/10)
-		}
-		out = append(out, s)
 	}
-	g.Stations = out
-}
-
-// progressUpgrade advances a station's upgrade and installs it when done.
-func (g *Game) progressUpgrade(s *Station) {
-	u := s.Upgrade
-	if u == nil {
-		return
-	}
-	u.TurnsLeft--
-	if u.TurnsLeft > 0 {
-		return
-	}
-	switch u.Kind {
-	case UpgradeDrill:
-		s.Mining = max(s.Mining, stationDrillRate(ComponentByID(stationDrills[s.DrillTier])))
-		s.DrillTier++
-	case UpgradeStorage:
-		s.Cap += storageBay
-		s.MaxArmor += 60
-		s.Armor += 60
-		s.StorageLevel++
-	}
-	s.Upgrade = nil
-	g.Players[s.Owner].Message(fmt.Sprintf("%s finished installing %s.", s.Name, u.Name))
 }
 
 // ---- Load tasks ----

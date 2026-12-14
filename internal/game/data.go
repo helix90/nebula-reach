@@ -93,7 +93,15 @@ type Hull struct {
 	Req      Requirement `json:"req"`
 	// Refuel hulls carry transfer rigs and can refuel other fleets.
 	Refuel bool `json:"refuel,omitempty"`
+	// Station hulls have no engines. A station design is built packed, towed
+	// slowly to a planet and deployed there as a permanent station; Upkeep is
+	// the resources it costs every turn once deployed.
+	Station bool `json:"station,omitempty"`
+	Upkeep  int  `json:"upkeep,omitempty"`
 }
+
+// TowWarp is the speed of a packed station under tow.
+const TowWarp = 4
 
 // Component kinds.
 const (
@@ -154,10 +162,15 @@ type Component struct {
 	FuelEff int `json:"fuelEff,omitempty"`
 	// Mining is kT of each mineral extracted per turn at 100% concentration.
 	Mining int `json:"mining,omitempty"`
-	// Station kits let a ship deploy as a permanent mining station.
+	// Station kits let a ship deploy as a permanent mining station. They are
+	// obsolete: station hulls replaced them.
 	Station bool `json:"station,omitempty"`
-	// Dock kits deploy an orbital dock, or add one to our station there.
+	// Dock parts give a station an orbital dock.
 	Dock bool `json:"dock,omitempty"`
+	// StationOnly parts fit station hulls only; Obsolete parts can't go in
+	// new designs.
+	StationOnly bool `json:"stationOnly,omitempty"`
+	Obsolete    bool `json:"obsolete,omitempty"`
 	// Refuel parts let any ship transfer fuel to other fleets.
 	Refuel bool `json:"refuel,omitempty"`
 	// Colony modules: Prefab is factories and mines a new colony starts with;
@@ -202,6 +215,11 @@ var Hulls = []Hull{
 	{ID: "cruiser", Name: "Cruiser", Slots: []string{SlotEngine, SlotEngine, SlotWeapon, SlotWeapon, SlotWeapon, SlotWeapon, SlotGeneral, SlotGeneral, SlotGeneral}, Armor: 600, Mass: 120, Fuel: 600, Cost: 90, Minerals: Minerals{50, 10, 25}, Req: Requirement{FieldConstruction, 7}},
 	{ID: "ark", Name: "Colony Ark", Slots: []string{SlotEngine, SlotEngine, SlotColony, SlotColony, SlotColony, SlotGeneral}, Armor: 150, Mass: 80, Fuel: 800, Cost: 60, Minerals: Minerals{30, 5, 30}, Req: Requirement{FieldConstruction, 8}},
 	{ID: "battleship", Name: "Battleship", Slots: []string{SlotEngine, SlotEngine, SlotWeapon, SlotWeapon, SlotWeapon, SlotWeapon, SlotWeapon, SlotWeapon, SlotGeneral, SlotGeneral, SlotGeneral, SlotGeneral}, Armor: 1800, Mass: 250, Fuel: 1400, Cost: 200, Minerals: Minerals{110, 30, 50}, Req: Requirement{FieldConstruction, 12}},
+	// Stations: no engines, many slots, and station-only parts.
+	{ID: "outpost", Name: "Orbital Outpost", Station: true, Upkeep: 1, Slots: []string{SlotWeapon, SlotGeneral, SlotGeneral}, Armor: 150, Mass: 40, Cost: 20, Minerals: Minerals{15, 3, 8}, Req: Requirement{FieldConstruction, 0}},
+	{ID: "platform", Name: "Defense Platform", Station: true, Upkeep: 2, Slots: []string{SlotWeapon, SlotWeapon, SlotWeapon, SlotGeneral, SlotGeneral, SlotGeneral}, Armor: 600, Mass: 100, Cost: 50, Minerals: Minerals{35, 8, 15}, Req: Requirement{FieldConstruction, 4}},
+	{ID: "starbase", Name: "Starbase", Station: true, Upkeep: 4, Slots: []string{SlotWeapon, SlotWeapon, SlotWeapon, SlotWeapon, SlotWeapon, SlotWeapon, SlotGeneral, SlotGeneral, SlotGeneral, SlotGeneral, SlotGeneral}, Armor: 2000, Mass: 250, Cost: 120, Minerals: Minerals{80, 20, 35}, Req: Requirement{FieldConstruction, 9}},
+	{ID: "citadel", Name: "Citadel", Station: true, Upkeep: 8, Slots: []string{SlotWeapon, SlotWeapon, SlotWeapon, SlotWeapon, SlotWeapon, SlotWeapon, SlotWeapon, SlotWeapon, SlotWeapon, SlotWeapon, SlotGeneral, SlotGeneral, SlotGeneral, SlotGeneral, SlotGeneral, SlotGeneral, SlotGeneral, SlotGeneral}, Armor: 5500, Mass: 500, Cost: 280, Minerals: Minerals{180, 50, 80}, Req: Requirement{FieldConstruction, 15}},
 	{ID: "dreadnought", Name: "Dreadnought", Slots: []string{SlotEngine, SlotEngine, SlotEngine, SlotWeapon, SlotWeapon, SlotWeapon, SlotWeapon, SlotWeapon, SlotWeapon, SlotWeapon, SlotWeapon, SlotGeneral, SlotGeneral, SlotGeneral, SlotGeneral, SlotGeneral, SlotGeneral}, Armor: 4200, Mass: 450, Fuel: 2500, Cost: 400, Minerals: Minerals{220, 70, 90}, Req: Requirement{FieldConstruction, 17}},
 }
 
@@ -289,8 +307,8 @@ var Components = []Component{
 	{ID: "stripminer", Name: "Strip Miner", Kind: KindMining, Parents: []string{"mininglaser"}, Mass: 12, Cost: 14, Minerals: Minerals{8, 2, 3}, Req: Requirement{FieldConstruction, 4}, Mining: 12},
 	{ID: "coredrill", Name: "Deep Core Drill", Kind: KindMining, Parents: []string{"stripminer"}, Mass: 16, Cost: 28, Minerals: Minerals{12, 4, 6}, Req: Requirement{FieldConstruction, 8}, Mining: 25},
 	{ID: "gravharvester", Name: "Gravitic Harvester", Kind: KindMining, Parents: []string{"coredrill"}, Mass: 18, Cost: 50, Minerals: Minerals{14, 8, 12}, Req: Requirement{FieldConstruction, 13}, Mining: 45},
-	{ID: "dockkit", Name: "Orbital Dock Kit", Kind: KindStation, Dock: true, Parents: []string{"stationkit"}, Mass: 50, Cost: 60, Minerals: Minerals{35, 12, 20}, Req: Requirement{FieldConstruction, 5}},
-	{ID: "stationkit", Name: "Mining Station Kit", Kind: KindStation, Station: true, Mass: 40, Cost: 35, Minerals: Minerals{25, 8, 12}, Req: Requirement{FieldConstruction, 0}, Mining: 10},
+	{ID: "dockkit", Name: "Orbital Dock Kit", Kind: KindStation, Dock: true, Obsolete: true, Parents: []string{"stationkit"}, Mass: 50, Cost: 60, Minerals: Minerals{35, 12, 20}, Req: Requirement{FieldConstruction, 5}},
+	{ID: "stationkit", Name: "Mining Station Kit", Kind: KindStation, Station: true, Obsolete: true, Mass: 40, Cost: 35, Minerals: Minerals{25, 8, 12}, Req: Requirement{FieldConstruction, 0}, Mining: 10},
 	{ID: "cargopod", Name: "Cargo Pod", Kind: KindCargo, Mass: 5, Cost: 5, Minerals: Minerals{5, 0, 2}, Req: Requirement{FieldConstruction, 0}, Cargo: 50},
 	{ID: "superpod", Name: "Compression Hold", Kind: KindCargo, Parents: []string{"cargopod"}, Mass: 7, Cost: 12, Minerals: Minerals{8, 0, 6}, Req: Requirement{FieldConstruction, 6}, Cargo: 120},
 	{ID: "colony", Name: "Colony Module", Kind: KindColony, Mass: 15, Cost: 10, Minerals: Minerals{8, 4, 8}, Req: Requirement{FieldBiotech, 0}, Cargo: 25},
@@ -318,6 +336,25 @@ var Components = []Component{
 	{ID: "spores", Name: "Spore Canister", Kind: KindBlight, Mass: 6, Cost: 12, Minerals: Minerals{3, 2, 4}, Req: Requirement{FieldBiotech, 5}, Blight: 1},
 	{ID: "mycoblight", Name: "Mycoblight Dispenser", Kind: KindBlight, Parents: []string{"spores"}, Mass: 8, Cost: 24, Minerals: Minerals{5, 4, 8}, Req: Requirement{FieldBiotech, 9}, Blight: 2},
 	{ID: "geneplague", Name: "Gene Plague Projector", Kind: KindBlight, Parents: []string{"mycoblight"}, Mass: 10, Cost: 45, Minerals: Minerals{8, 8, 14}, Req: Requirement{FieldBiotech, 13}, Blight: 4},
+
+	// ---- Station-only parts ----
+	// Stations don't move, so they carry big guns, thick plating and
+	// projectors no ship could power. Mining parts on a station dig twice as
+	// fast as on a ship.
+	// drillrig, dockmodule, oresilo
+	// battery ── heavybattery        fortress ── citadelplate
+	// projector ── bulwark          deeparray ── tachyonnet
+	{ID: "drillrig", Name: "Drill Rig", Kind: KindMining, StationOnly: true, Mass: 20, Cost: 12, Minerals: Minerals{10, 3, 5}, Req: Requirement{FieldConstruction, 0}, Mining: 10},
+	{ID: "oresilo", Name: "Ore Silo", Kind: KindCargo, StationOnly: true, Mass: 10, Cost: 8, Minerals: Minerals{12, 0, 3}, Req: Requirement{FieldConstruction, 1}, Cargo: 200},
+	{ID: "dockmodule", Name: "Dock Module", Kind: KindStation, Dock: true, StationOnly: true, Mass: 50, Cost: 40, Minerals: Minerals{25, 8, 15}, Req: Requirement{FieldConstruction, 5}},
+	{ID: "battery", Name: "Orbital Battery", Kind: KindWeapon, Class: ClassKinetic, StationOnly: true, Mass: 12, Cost: 10, Minerals: Minerals{8, 4, 0}, Req: Requirement{FieldWeapons, 1}, Damage: 26, Range: 5},
+	{ID: "heavybattery", Name: "Heavy Battery", Kind: KindWeapon, Class: ClassKinetic, StationOnly: true, Parents: []string{"battery"}, Mass: 20, Cost: 24, Minerals: Minerals{18, 8, 2}, Req: Requirement{FieldWeapons, 7}, Damage: 65, Range: 6},
+	{ID: "fortress", Name: "Fortress Plating", Kind: KindArmor, StationOnly: true, Mass: 30, Cost: 10, Minerals: Minerals{20, 0, 0}, Req: Requirement{FieldConstruction, 2}, Armor: 250},
+	{ID: "citadelplate", Name: "Citadel Plating", Kind: KindArmor, StationOnly: true, Parents: []string{"fortress"}, Mass: 40, Cost: 24, Minerals: Minerals{40, 4, 4}, Req: Requirement{FieldConstruction, 10}, Armor: 700},
+	{ID: "projector", Name: "Shield Projector", Kind: KindShield, StationOnly: true, Mass: 4, Cost: 16, Minerals: Minerals{2, 2, 10}, Req: Requirement{FieldEnergy, 3}, Shield: 150, Regen: 20},
+	{ID: "bulwark", Name: "Bulwark Projector", Kind: KindShield, StationOnly: true, Parents: []string{"projector"}, Mass: 6, Cost: 36, Minerals: Minerals{4, 4, 20}, Req: Requirement{FieldEnergy, 10}, Shield: 450, Regen: 20},
+	{ID: "deeparray", Name: "Deep Space Array", Kind: KindScanner, StationOnly: true, Mass: 6, Cost: 10, Minerals: Minerals{3, 1, 4}, Req: Requirement{FieldElectronics, 2}, Scan: 150},
+	{ID: "tachyonnet", Name: "Tachyon Net", Kind: KindScanner, StationOnly: true, Parents: []string{"deeparray"}, Mass: 8, Cost: 28, Minerals: Minerals{4, 2, 12}, Req: Requirement{FieldElectronics, 10}, Scan: 300, Targeting: 15},
 
 	// ---- Race-unique components ----
 	{ID: "harmonic", Name: "Harmonic Ward", Kind: KindShield, Race: "solari", Mass: 1, Cost: 6, Minerals: Minerals{1, 0, 3}, Req: Requirement{FieldEnergy, 0}, Shield: 30, Regen: 10},
@@ -350,6 +387,12 @@ func HullByID(id string) *Hull           { return hullByID[id] }
 func ComponentByID(id string) *Component { return compByID[id] }
 
 // SlotAccepts reports whether a component kind may be placed in a slot category.
+// stationAccepts reports whether a part of this kind works on a station:
+// stations can't cloak, carry colonists or spread blight.
+func stationAccepts(kind string) bool {
+	return kind != KindCloak && kind != KindColony && kind != KindBlight && kind != KindEngine
+}
+
 func SlotAccepts(slot, kind string) bool {
 	switch slot {
 	case SlotEngine:

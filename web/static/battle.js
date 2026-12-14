@@ -243,6 +243,11 @@ class BattleViewer {
         ctx.strokeStyle = col; ctx.lineWidth = 2;
         ctx.beginPath(); ctx.moveTo(x - 6, y - 6); ctx.lineTo(x + 6, y + 6); ctx.moveTo(x + 6, y - 6); ctx.lineTo(x - 6, y + 6); ctx.stroke();
         ctx.lineWidth = 1;
+      } else if (info.station) {
+        // Stations: a square with a ring.
+        ctx.fillStyle = col;
+        ctx.fillRect(x - 9, y - 9, 18, 18);
+        ctx.strokeStyle = '#fff'; ctx.strokeRect(x - 12, y - 12, 24, 24);
       } else if (info.planet) {
         ctx.fillStyle = col;
         ctx.beginPath(); ctx.arc(x, y, 11, 0, Math.PI * 2); ctx.fill();
@@ -267,7 +272,7 @@ class BattleViewer {
       // Shield ring proportional to the remaining shield pool.
       if (!dead && info.shieldMax > 0 && u.s > 0) {
         ctx.strokeStyle = '#5fd4c4'; ctx.lineWidth = 2;
-        ctx.beginPath(); ctx.arc(x, y, info.planet ? 19 : 18, -Math.PI / 2, -Math.PI / 2 + 2 * Math.PI * Math.min(1, u.s / info.shieldMax)); ctx.stroke();
+        ctx.beginPath(); ctx.arc(x, y, info.planet || info.station ? 19 : 18, -Math.PI / 2, -Math.PI / 2 + 2 * Math.PI * Math.min(1, u.s / info.shieldMax)); ctx.stroke();
         ctx.lineWidth = 1;
       }
       if (this.hover === i) { ctx.strokeStyle = '#e9a23b'; ctx.beginPath(); ctx.arc(x, y, 22, 0, Math.PI * 2); ctx.stroke(); }
@@ -317,7 +322,7 @@ class BattleViewer {
       const shield = info.shieldMax > 0 ? `<div class="bar shieldbar"><div style="width:${100 * Math.min(1, c.s / info.shieldMax)}%"></div></div>` : '';
       return `<tr data-u="${i}" class="${this.hover === i ? 'hl' : ''}"><td><span class="dot" style="background:${this.color(info.owner)}"></span></td>
         <td>${esc(info.name)}${info.owner === this.meId ? '' : ` <span class="muted">(${esc(this.players[info.owner].name)})</span>`}
-        <div class="muted" style="font-size:11px">${info.planet ? 'static' : `speed ${info.speed}`}${info.range ? ` · range ${info.range}` : ' · unarmed'}</div>${shield}</td>
+        <div class="muted" style="font-size:11px">${info.planet || info.station ? 'static' : `speed ${info.speed}`}${info.range ? ` · range ${info.range}` : ' · unarmed'}</div>${shield}</td>
         <td style="text-align:right">${c.n}/${info.start}${lost ? ` <span class="bad">−${lost}</span>` : ''}${c.f ? ' <span class="warn">fled</span>' : ''}</td></tr>`;
     }).join('');
     const tbl = this.el.querySelector('.battle-units');

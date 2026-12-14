@@ -36,6 +36,7 @@ type BattleUnit struct {
 	Name      string  `json:"name"` // design name (owner only; others see the hull)
 	Hull      string  `json:"hull"`
 	Planet    bool    `json:"planet,omitempty"`
+	Station   bool    `json:"station,omitempty"`
 	Start     int     `json:"start"`
 	Range     float64 `json:"range"`
 	Speed     float64 `json:"speed"`
@@ -102,6 +103,7 @@ type combatant struct {
 	fleet     *Fleet
 	stack     int
 	planet    *Planet
+	station   *Station
 	name      string
 	hull      string
 	x, y      float64
@@ -186,6 +188,14 @@ func (g *Game) resolveCombat(rng *rand.Rand) {
 			owners[s.planet.Owner] = true
 			armed = true
 		}
+		if s.planet != nil {
+			if st := g.StationAt(s.planet.ID); st != nil {
+				owners[st.Owner] = true
+				if st.Design != nil && st.Design.Stats().Damage > 0 {
+					armed = true
+				}
+			}
+		}
 		if len(owners) < 2 || !armed {
 			continue
 		}
@@ -202,38 +212,17 @@ func (g *Game) newShipCombatant(f *Fleet, idx int) *combatant {
 		return nil
 	}
 	ds := d.Stats()
-	shieldMult := 1 + 0.05*float64(owner.Tech[FieldEnergy])
-	wpnMult := 1 + 0.03*float64(owner.Tech[FieldWeapons])
-	accBonus := float64(ds.Targeting+owner.Tech[FieldElectronics]) / 100
 	c := &combatant{owner: f.Owner, fleet: f, stack: idx, name: d.Name, hull: HullByID(d.Hull).Name, speed: ds.Speed,
 		armor: float64(max(1, ds.Armor)), count: s.Count, start: s.Count}
+	if ds.Packed {
+		// A packed station under tow can't fire or raise its shields.
+		return c
+	}
+	shieldMult := 1 + 0.05*float64(owner.Tech[FieldEnergy])
 	c.shieldMax = float64(ds.Shield) * shieldMult * float64(s.Count)
 	c.shield = c.shieldMax
 	c.regen = float64(ds.Regen) * shieldMult * float64(s.Count)
-	groups := map[string]*weaponGroup{}
-	for _, cid := range d.Slots {
-		comp := ComponentByID(cid)
-		if comp == nil || comp.Kind != KindWeapon {
-			continue
-		}
-		wg := groups[cid]
-		if wg == nil {
-			acc := 1.0
-			if comp.Class == ClassMissile {
-				acc = math.Min(0.98, float64(comp.Accuracy)/100+accBonus)
-			}
-			wg = &weaponGroup{dmg: float64(comp.Damage) * wpnMult, rng: comp.Range, class: comp.Class, accuracy: acc}
-			groups[cid] = wg
-			c.weapons = append(c.weapons, *wg)
-		}
-		for i := range c.weapons {
-			if c.weapons[i].dmg == wg.dmg && c.weapons[i].rng == wg.rng && c.weapons[i].class == wg.class {
-				c.weapons[i].perShip++
-				break
-			}
-		}
-		c.maxRange = math.Max(c.maxRange, comp.Range)
-	}
+	c.weapons, c.maxRange = weaponGroups(owner, d, ds)
 	return c
 }
 
@@ -253,6 +242,13 @@ func (g *Game) battle(rng *rand.Rand, x, y float64, fleets []*Fleet, pl *Planet)
 			armor: defenseHP * (1 + 0.1*float64(owner.Tech[FieldEnergy])), count: pl.Defenses, start: pl.Defenses,
 			weapons:  []weaponGroup{{dmg: defenseDamage * (1 + 0.1*w), rng: defenseRange + w/4, class: ClassKinetic, accuracy: 1, perShip: 1}},
 			maxRange: defenseRange + w/4})
+	}
+	var station *combatant
+	if pl != nil {
+		if st := g.StationAt(pl.ID); st != nil && g.Player(st.Owner) != nil {
+			station = g.newStationCombatant(st)
+			units = append(units, station)
+		}
 	}
 
 	// Cloaked armed fleets that every other empire in the battle failed to
@@ -280,6 +276,8 @@ func (g *Game) battle(rng *rand.Rand, x, y float64, fleets []*Fleet, pl *Planet)
 	centre := -1
 	if pl != nil && pl.Owner >= 0 && pl.Defenses > 0 {
 		centre = pl.Owner
+	} else if station != nil {
+		centre = station.owner
 	}
 	for _, u := range units {
 		if !seen[u.owner] {
@@ -309,6 +307,10 @@ func (g *Game) battle(rng *rand.Rand, x, y float64, fleets []*Fleet, pl *Planet)
 			u.x, u.y = p[0]+rng.Float64()*0.4-0.2, p[1]+rng.Float64()*0.4-0.2
 		}
 	}
+	if station != nil && station.owner == centre {
+		// The station orbits just off the planet.
+		station.x = 1.5
+	}
 
 	rec := &BattleRecord{ID: len(g.Battles) + 1, Turn: g.Turn, Where: fmt.Sprintf("deep space (%.0f, %.0f)", x, y)}
 	if pl != nil {
@@ -318,7 +320,7 @@ func (g *Game) battle(rng *rand.Rand, x, y float64, fleets []*Fleet, pl *Planet)
 	inBattle := map[int]bool{}
 	for i, u := range units {
 		index[u] = i
-		rec.Units = append(rec.Units, BattleUnit{Owner: u.owner, Name: u.name, Hull: u.hull, Planet: u.planet != nil,
+		rec.Units = append(rec.Units, BattleUnit{Owner: u.owner, Name: u.name, Hull: u.hull, Planet: u.planet != nil, Station: u.station != nil,
 			Start: u.start, Range: u.maxRange, Speed: u.speed, ShieldMax: math.Round(u.shieldMax)})
 		if !inBattle[u.owner] {
 			inBattle[u.owner] = true
@@ -434,7 +436,7 @@ func (g *Game) battle(rng *rand.Rand, x, y float64, fleets []*Fleet, pl *Planet)
 		}
 		var moves []move
 		for _, u := range units {
-			if !u.alive() || u.planet != nil || u.speed <= 0 {
+			if !u.alive() || u.planet != nil || u.station != nil || u.speed <= 0 {
 				continue
 			}
 			nx, ny := u.tactic(units)
@@ -555,9 +557,16 @@ func (g *Game) reportBattle(x, y float64, pl *Planet, units []*combatant, rounds
 	}
 	for _, u := range units {
 		dead := u.start - u.count
-		if u.planet != nil {
+		switch {
+		case u.planet != nil:
 			u.planet.Defenses = u.count
-		} else {
+		case u.station != nil:
+			if u.count == 0 {
+				g.removeStation(u.station)
+			} else {
+				u.station.Armor = max(1, int(math.Round(float64(u.station.MaxArmor)-u.leadDmg)))
+			}
+		default:
 			u.fleet.Stacks[u.stack].Count = u.count
 		}
 		if u.fled {
@@ -568,6 +577,8 @@ func (g *Game) reportBattle(x, y float64, pl *Planet, units []*combatant, rounds
 		}
 		if u.planet != nil {
 			lost[u.owner] = append(lost[u.owner], fmt.Sprintf("%d defenses on %s", dead, u.planet.Name))
+		} else if u.station != nil {
+			lost[u.owner] = append(lost[u.owner], "the station "+u.name)
 		} else {
 			lost[u.owner] = append(lost[u.owner], fmt.Sprintf("%d × %s", dead, u.name))
 		}
@@ -670,7 +681,7 @@ func outrangedNote(units []*combatant, o int) string {
 		return " " + who + ": no enemy came within range."
 	}
 	them := "their " + foe.hull
-	if foe.planet != nil {
+	if foe.planet != nil || foe.station != nil {
 		return fmt.Sprintf(" %s: %s (range %s) outranged ours (range %s) and wore them down on the approach.",
 			who, foe.name, num(foe.maxRange), num(myRange))
 	}

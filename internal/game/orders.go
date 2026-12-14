@@ -164,11 +164,20 @@ func (g *Game) ValidateDesign(p *Player, d *Design) error {
 		if !p.CanUse(c) {
 			return fmt.Errorf("%s requires %s %d", c.Name, FieldNames[c.Req.Field], c.Req.Level)
 		}
+		if c.Obsolete {
+			return fmt.Errorf("%s is obsolete: design a station instead", c.Name)
+		}
+		if c.StationOnly && !h.Station {
+			return fmt.Errorf("%s only fits station hulls", c.Name)
+		}
+		if h.Station && !stationAccepts(c.Kind) {
+			return fmt.Errorf("%s can't be fitted to a station", c.Name)
+		}
 		if c.Kind == KindEngine {
 			engines++
 		}
 	}
-	if engines == 0 {
+	if engines == 0 && !h.Station {
 		return errors.New("a design needs at least one engine")
 	}
 	return nil
@@ -520,8 +529,10 @@ func (g *Game) UpgradeStation(p *Player, stationID int, kind string) error {
 		} else {
 			s.Stock = s.Stock.Sub(o.Cost)
 		}
-		s.Upgrade = &StationUpgrade{Kind: kind, Name: o.Name, TurnsLeft: o.Turns}
+		d := *p.Design(o.DesignID)
+		d.Slots = append([]string(nil), d.Slots...)
+		s.Upgrade = &StationUpgrade{Kind: UpgradeRefit, Name: o.Name, TurnsLeft: o.Turns, Design: &d}
 		return nil
 	}
-	return errors.New("no upgrade of that kind is left")
+	return errors.New("no such refit: pick one of our station designs with a different layout")
 }

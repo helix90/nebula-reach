@@ -94,7 +94,7 @@ JavaScript client, and it runs on Fly.io.
   then carry on", so *asteroid (Mine) → home (Unload) + Repeat* is a complete mining
   run.
 - **Fleets tab.** Every fleet you own in one sortable list. Each row shows:
-  - a role icon (warships, colony, mining, station kits, tankers, cargo, scouts);
+  - a role icon (warships, colony, mining, stations, tankers, cargo, scouts);
   - its ships and damage per round;
   - where it is and what it is doing (holding, moving with turns to arrive,
     intercepting, mining);
@@ -159,49 +159,77 @@ JavaScript client, and it runs on Fly.io.
   - The AI builds miners and works the richest sites within its reach.
   - Games started before asteroid fields existed get them automatically the next
     time the server loads them. Players also get the Miner design and a notice.
-- **Mining stations.** A ship carrying a Mining Station Kit (every empire starts with
-  a Station Ship design) can deploy a permanent station:
-  - Give it the **Build station** waypoint task, or click **🛰 Build station** on the
-    planet panel. It works at an asteroid, an unclaimed world or one of your own
-    planets. One ship is used up, and only one station may orbit each body.
-  - A station mines at twice its ship's drilling rate and wears the body down like
-    other mining.
-  - At your own worlds, the output goes straight onto the surface. Elsewhere it fills
-    the station's storage (300 kT plus twice the ship's cargo). Collect it with any
-    fleet that has a hold: use the **Mine / collect** task, which loops the
-    collect → haul → return run.
-  - Stations act as 30 ly scanner outposts. They stop working while another empire
-    holds their world.
-  - Armed enemies that win the space battle shoot at undefended stations. Damaged
-    stations repair 10% a turn when left alone.
-  - **Upgrades**, installed from the station's panel, one at a time:
-    - Drill refits: Strip Miner → Deep Core Drill → Gravitic Harvester (68 / 120 /
-      200 kT per mineral per turn). Each needs that part researched first.
-    - Storage Bays I–IV: +400 kT storage and +60 armor each. They need Construction
-      0 / 3 / 6 / 10.
+- **Space stations.** Stations are designs like ships, built on engineless station
+  hulls with their own station-only parts. One station may orbit each planet or
+  asteroid field.
+  - **Hulls** (in their own group in the Designer):
 
-    Upgrades cost minerals, paid from the station's storage (or from the planet's
-    surface at your own worlds), and take 2–3 turns to install.
-  - The Empire tab lists your stations with their fittings.
-  - The AI deploys stations at rich sites, sends its miners to collect from them, and
-    upgrades them when it can afford to.
-- **Orbital docks.** The Orbital Dock Kit (Construction 5, researched from the Mining
-  Station Kit) deploys a dock with the **Build station** task, or adds one to your
-  mining station at that body, so one station can both mine and dock. Docks show as a
-  diamond on the map. A dock:
+    | Hull | Construction | Slots | Armor | Upkeep |
+    |---|---|---|---|---|
+    | Orbital Outpost | 0 | 1 weapon, 2 general | 150 | 1 |
+    | Defense Platform | 4 | 3 weapon, 3 general | 600 | 2 |
+    | Starbase | 9 | 6 weapon, 5 general | 2000 | 4 |
+    | Citadel | 15 | 10 weapon, 8 general | 5500 | 8 |
+
+    Upkeep is resources a turn, taken from research once the station is deployed.
+    Stations can't carry engines, cloaks, colony modules or bio-weapons.
+  - **Station-only parts** (marked 🛰): Orbital Battery (Weapons 1, 26 damage, range
+    5) → Heavy Battery (Weapons 7, 65, range 6); Fortress Plating (Construction 2,
+    250 armor) → Citadel Plating (Construction 10, 700); Shield Projector (Energy 3,
+    150 shields) → Bulwark Projector (Energy 10, 450); Deep Space Array (Electronics 2,
+    150 ly) → Tachyon Net (Electronics 10, 300 ly, +15% targeting); Drill Rig (mines
+    10); Ore Silo (200 kT storage, Construction 1); Dock Module (Construction 5).
+    Ordinary ship weapons, armor, shields, scanners and mining parts fit too.
+  - **Building and deploying.** A station design is built packed at a planet like any
+    ship, or at a dock. A packed station is towed at warp 4, burns no fuel, and can't
+    fire or raise shields until it is deployed, so escort it. Give it the **Build
+    station** waypoint task (or click **🛰 Deploy station** on the planet panel) at an
+    asteroid, an unclaimed world or one of your own planets. Armed enemy warships or
+    an armed enemy station in orbit block deployment, like colonizing.
+  - **What a station does**, from its parts:
+    - its mining parts dig at twice their rate on a ship, wearing the body down like
+      other mining. At your own worlds the output goes straight onto the surface;
+      elsewhere it fills the station's storage (300 kT plus twice its cargo space).
+      Collect it with any fleet that has a hold, using the **Mine / collect** task;
+    - a Dock Module makes it an orbital dock (below);
+    - it is a scanner outpost (30 ly or its best scanner);
+    - it fights in every battle at its planet. It never moves, sits beside the planet
+      with its owner's defenses and ships, and an armed station holds the orbit
+      against enemy colony and station ships. Battle damage carries over; crews
+      repair a tenth of its armor each turn no armed enemy is in orbit. Destroyed
+      stations are gone for good, and battle reports list them.
+  - **Refits.** The station's panel lists every other station design you own. A refit
+    rebuilds the station to that design: you pay minerals for the new parts only,
+    plus the new hull less half the old one when the hull changes. It takes 3 turns
+    (5 for a new hull) and is paid from the station's storage, or the planet's
+    surface at your own worlds. A refit under way survives deleting the design.
+  - The Empire tab lists your stations with their design and total upkeep.
+  - **Older games.** Stations built from the old Mining Station and Orbital Dock kits
+    are converted when the server loads the game: they keep their mining, storage
+    and armor, get the nearest station design (outpost or platform) for refits, and
+    any old drill or storage upgrade in progress is finished. Kit ships already built
+    can still deploy, but kits can't go in new designs. Every player gets a Mining
+    Outpost design and a notice.
+  - **The AI** keeps two station designs current: an **AI Outpost** (a battery, a
+    Drill Rig and its best mining part) that it deploys at rich mining sites and
+    sends miners to collect from, and an **AI Dock** platform (three batteries, a Dock
+    Module, a drill and armor). It refits its stations whenever those designs improve
+    and it can pay.
+- **Orbital docks.** A station with a Dock Module (Construction 5) is an orbital dock.
+  Docks show as a diamond on the map. A dock:
   - refuels your fleets there each turn, just like your own worlds;
-  - builds ships from its own **Dock queue** (ships only), paying up to 40 resources a
-    turn out of your research budget and minerals from its storage. Unload minerals
-    there to fill it, or let it mine its own: a dock deployed from a ship carrying
-    mining lasers mines at twice their rate, and a drill refit adds mining later. At your own world it
-    uses the planet's surface instead. New ships start at the dock with full tanks;
-  - has 500 armor (300 more when added to a station) and a 30 ly scanner, and shuts
-    down while an armed enemy fleet is in orbit or another empire holds the world.
+  - builds ships, including packed stations, from its own **Dock queue** (ships only),
+    paying up to 40 resources a turn out of your research budget and minerals from its
+    storage. Unload minerals there to fill it, or give it drills so it mines its own.
+    At your own world it uses the planet's surface instead. New ships start at the
+    dock with full tanks;
+  - shuts down while an armed enemy fleet is in orbit or another empire holds the
+    world.
 
   The AI builds one forward dock once it is at war and the nearest enemy world is
   90 ly or more from its own worlds. It picks an unclaimed asteroid field or world close
   to that enemy but within 120 ly of its own worlds, preferring rich mining sites, since
-  its dock ships carry a drill. Its fleets treat the dock as a base for fuel range and
+  its dock carries a drill. Its fleets treat the dock as a base for fuel range and
   retreats, the dock builds warships whenever its storage can pay for one, and those
   ships gather there until there are enough to attack.
 - **Ramscoops.** A separate engine line at Propulsion 1, 4, 7, 11 and 16 burns no
@@ -264,6 +292,7 @@ JavaScript client, and it runs on Fly.io.
   **⚔ battles** button in the top bar or the **▶ Replay** button on its report.
   The replay animates movement and fire round by round:
   - Weapon fire is drawn by type, with damage and kill numbers.
+  - Planetary defenses are circles and stations are squares; neither moves.
   - Weapon ranges and shield levels are shown on each unit, beside a roster of forces.
   - Controls: play/pause, step, scrub, and speed. Keys: space, ← / →, Esc.
 
@@ -300,7 +329,7 @@ JavaScript client, and it runs on Fly.io.
 - **Turn reports.** The Messages tab links every planet, station, fleet and deep-space
   location a message mentions: click one to select it and centre the map on it.
   Enemy fleets are known by a unique designation such as "Vorr Collective fleet #12",
-  used on the map and in battle, bombardment, invasion and station-attack reports.
+  used on the map and in battle, bombardment, invasion and station reports.
   When an armed enemy fleet comes within 80 ly of one of your worlds you get an
   **Enemy sighted** warning (once per approach). An armed fleet picked up as a
   contact within 160 ly gives an earlier **Contact** warning with its owner, rough
