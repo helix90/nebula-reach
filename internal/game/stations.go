@@ -73,6 +73,10 @@ func (g *Game) deployStation(f *Fleet, pl *Planet) bool {
 		g.NextStationID++
 		s := &Station{ID: g.NextStationID, Owner: f.Owner, Name: pl.Name + " " + stationShortName(d.Hull), PlanetID: pl.ID, Built: g.Turn}
 		applyStationDesign(s, d)
+		if st.Count == 1 && st.Damage > 0 {
+			// Damage taken under tow carries over.
+			s.Armor = max(1, s.Armor-st.Damage)
+		}
 		g.Stations = append(g.Stations, s)
 		f.Stacks[i].Count--
 		f.removeEmptyStacks()
@@ -98,6 +102,9 @@ func stationSummary(s *Station) string {
 	}
 	if s.Dock {
 		parts = append(parts, "a dock that refuels our fleets and builds ships")
+	}
+	if ds.Repair > 0 {
+		parts = append(parts, fmt.Sprintf("a repair bay fixing %d%% of a ship's armor a turn", ds.Repair))
 	}
 	if ds.Upkeep > 0 {
 		parts = append(parts, fmt.Sprintf("upkeep %d resources a turn", ds.Upkeep))
@@ -216,6 +223,9 @@ func refitEffect(s *Station, to *Design) string {
 		} else {
 			out = append(out, "removes the dock")
 		}
+	}
+	if a.Repair != b.Repair {
+		out = append(out, fmt.Sprintf("repair bay %d%% → %d%%", a.Repair, b.Repair))
 	}
 	add("upkeep", a.Upkeep, b.Upkeep)
 	if len(out) == 0 {

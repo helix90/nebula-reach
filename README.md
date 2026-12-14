@@ -178,7 +178,9 @@ JavaScript client, and it runs on Fly.io.
     250 armor) → Citadel Plating (Construction 10, 700); Shield Projector (Energy 3,
     150 shields) → Bulwark Projector (Energy 10, 450); Deep Space Array (Electronics 2,
     150 ly) → Tachyon Net (Electronics 10, 300 ly, +15% targeting); Drill Rig (mines
-    10); Ore Silo (200 kT storage, Construction 1); Dock Module (Construction 5).
+    10); Ore Silo (200 kT storage, Construction 1); Dock Module (Construction 5);
+    Repair Bay (Construction 3, repairs 50% a turn) → Nanite Drydock (Construction 9,
+    100%).
     Ordinary ship weapons, armor, shields, scanners and mining parts fit too.
   - **Building and deploying.** A station design is built packed at a planet like any
     ship, or at a dock. A packed station is towed at warp 4, burns no fuel, and can't
@@ -196,7 +198,8 @@ JavaScript client, and it runs on Fly.io.
     - it fights in every battle at its planet. It never moves, sits beside the planet
       with its owner's defenses and ships, and an armed station holds the orbit
       against enemy colony and station ships. Battle damage carries over; crews
-      repair a tenth of its armor each turn no armed enemy is in orbit. Destroyed
+      repair a tenth of its armor each turn no armed enemy is in orbit (its repair
+      bay's rate, if it has a faster one). Destroyed
       stations are gone for good, and battle reports list them.
   - **Refits.** The station's panel lists every other station design you own. A refit
     rebuilds the station to that design: you pay minerals for the new parts only,
@@ -213,7 +216,7 @@ JavaScript client, and it runs on Fly.io.
   - **The AI** keeps two station designs current: an **AI Outpost** (a battery, a
     Drill Rig and its best mining part) that it deploys at rich mining sites and
     sends miners to collect from, and an **AI Dock** platform (three batteries, a Dock
-    Module, a drill and armor). It refits its stations whenever those designs improve
+    Module, a drill and a repair bay once it has one, armor before that). It refits its stations whenever those designs improve
     and it can pay.
 - **Orbital docks.** A station with a Dock Module (Construction 5) is an orbital dock.
   Docks show as a diamond on the map. A dock:
@@ -288,6 +291,14 @@ JavaScript client, and it runs on Fly.io.
     station there or land troops on it. Your order waits, with a message each turn,
     and goes ahead once the orbit is clear. AIs pick another target instead, and
     don't send settlers to worlds they can see are blockaded.
+  - **Damage and repairs.** A stack that survives a battle keeps the damage on its
+    lead ship (always less than one ship's armor); the next battle starts from it.
+    The fleet panel shows it per stack, the battle report totals it, and the Fleets
+    tab marks damaged fleets with 🔧 and can filter for them. Ships repair 20% of a
+    ship's armor a turn at your own worlds and working docks, and 50% or 100% at a
+    station with a Repair Bay or Nanite Drydock. There are no repairs in deep space
+    or while an armed enemy is in orbit. Splitting ships off leaves the damaged lead
+    ship behind; merging adds the damage together, up to one ship's armor.
 - **Battle replays.** Every battle you take part in can be replayed from the
   **⚔ battles** button in the top bar or the **▶ Replay** button on its report.
   The replay animates movement and fire round by round:

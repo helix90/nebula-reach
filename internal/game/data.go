@@ -167,6 +167,9 @@ type Component struct {
 	Station bool `json:"station,omitempty"`
 	// Dock parts give a station an orbital dock.
 	Dock bool `json:"dock,omitempty"`
+	// Repair bays fix this percent of a ship's armor per turn for our ships
+	// at the station, and speed up the station's own repairs.
+	Repair int `json:"repair,omitempty"`
 	// StationOnly parts fit station hulls only; Obsolete parts can't go in
 	// new designs.
 	StationOnly bool `json:"stationOnly,omitempty"`
@@ -341,12 +344,14 @@ var Components = []Component{
 	// Stations don't move, so they carry big guns, thick plating and
 	// projectors no ship could power. Mining parts on a station dig twice as
 	// fast as on a ship.
-	// drillrig, dockmodule, oresilo
+	// drillrig, dockmodule, oresilo, repairbay ── drydock
 	// battery ── heavybattery        fortress ── citadelplate
 	// projector ── bulwark          deeparray ── tachyonnet
 	{ID: "drillrig", Name: "Drill Rig", Kind: KindMining, StationOnly: true, Mass: 20, Cost: 12, Minerals: Minerals{10, 3, 5}, Req: Requirement{FieldConstruction, 0}, Mining: 10},
 	{ID: "oresilo", Name: "Ore Silo", Kind: KindCargo, StationOnly: true, Mass: 10, Cost: 8, Minerals: Minerals{12, 0, 3}, Req: Requirement{FieldConstruction, 1}, Cargo: 200},
 	{ID: "dockmodule", Name: "Dock Module", Kind: KindStation, Dock: true, StationOnly: true, Mass: 50, Cost: 40, Minerals: Minerals{25, 8, 15}, Req: Requirement{FieldConstruction, 5}},
+	{ID: "repairbay", Name: "Repair Bay", Kind: KindStation, StationOnly: true, Mass: 30, Cost: 20, Minerals: Minerals{15, 5, 10}, Req: Requirement{FieldConstruction, 3}, Repair: 50},
+	{ID: "drydock", Name: "Nanite Drydock", Kind: KindStation, StationOnly: true, Parents: []string{"repairbay"}, Mass: 40, Cost: 45, Minerals: Minerals{20, 10, 25}, Req: Requirement{FieldConstruction, 9}, Repair: 100},
 	{ID: "battery", Name: "Orbital Battery", Kind: KindWeapon, Class: ClassKinetic, StationOnly: true, Mass: 12, Cost: 10, Minerals: Minerals{8, 4, 0}, Req: Requirement{FieldWeapons, 1}, Damage: 26, Range: 5},
 	{ID: "heavybattery", Name: "Heavy Battery", Kind: KindWeapon, Class: ClassKinetic, StationOnly: true, Parents: []string{"battery"}, Mass: 20, Cost: 24, Minerals: Minerals{18, 8, 2}, Req: Requirement{FieldWeapons, 7}, Damage: 65, Range: 6},
 	{ID: "fortress", Name: "Fortress Plating", Kind: KindArmor, StationOnly: true, Mass: 30, Cost: 10, Minerals: Minerals{20, 0, 0}, Req: Requirement{FieldConstruction, 2}, Armor: 250},

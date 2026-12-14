@@ -214,6 +214,8 @@ func (g *Game) newShipCombatant(f *Fleet, idx int) *combatant {
 	ds := d.Stats()
 	c := &combatant{owner: f.Owner, fleet: f, stack: idx, name: d.Name, hull: HullByID(d.Hull).Name, speed: ds.Speed,
 		armor: float64(max(1, ds.Armor)), count: s.Count, start: s.Count}
+	// Unrepaired damage from earlier battles is still on the lead ship.
+	c.leadDmg = math.Min(float64(s.Damage), c.armor-1)
 	if ds.Packed {
 		// A packed station under tow can't fire or raise its shields.
 		return c
@@ -567,7 +569,12 @@ func (g *Game) reportBattle(x, y float64, pl *Planet, units []*combatant, rounds
 				u.station.Armor = max(1, int(math.Round(float64(u.station.MaxArmor)-u.leadDmg)))
 			}
 		default:
-			u.fleet.Stacks[u.stack].Count = u.count
+			st := &u.fleet.Stacks[u.stack]
+			st.Count = u.count
+			st.Damage = 0
+			if u.count > 0 {
+				st.Damage = int(math.Round(math.Min(u.leadDmg, u.armor-1)))
+			}
 		}
 		if u.fled {
 			fled[u.owner] = append(fled[u.owner], fmt.Sprintf("%d × %s", u.count, u.name))
@@ -622,6 +629,9 @@ func (g *Game) reportBattle(x, y float64, pl *Planet, units []*combatant, rounds
 		}
 		if f := fled[o]; len(f) > 0 {
 			msg += " Escaped: " + strings.Join(f, ", ") + "."
+		}
+		if dmg := survivorDamage(units, o); dmg > 0 {
+			msg += fmt.Sprintf(" Our surviving ships carry %s armor of damage: they repair at our worlds, docks and repair bays.", thousands(float64(dmg)))
 		}
 		msg += ambushNote(units, o)
 		msg += damageSummary(units, o)
@@ -737,4 +747,15 @@ func ambushNote(units []*combatant, o int) string {
 		s += " We were ambushed: cloaked enemy " + strings.Join(theirs, ", ") + " struck from hiding before we could react."
 	}
 	return s
+}
+
+// survivorDamage is the battle damage left on o's surviving ships.
+func survivorDamage(units []*combatant, o int) int {
+	n := 0
+	for _, u := range units {
+		if u.owner == o && u.fleet != nil && u.count > 0 {
+			n += u.fleet.Stacks[u.stack].Damage
+		}
+	}
+	return n
 }

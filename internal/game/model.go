@@ -163,6 +163,9 @@ type Design struct {
 type Stack struct {
 	DesignID int `json:"designId"`
 	Count    int `json:"count"`
+	// Damage is armor lost by the stack's lead ship in battle, always less
+	// than one ship's armor. Ships repair at our worlds and repair bays.
+	Damage int `json:"damage,omitempty"`
 }
 
 type Cargo struct {
@@ -249,6 +252,7 @@ type DesignStats struct {
 	// Packed designs are stations under tow: slow, unarmed until deployed.
 	Packed  bool `json:"packed,omitempty"`
 	Upkeep  int  `json:"upkeep,omitempty"` // resources per turn once deployed
+	Repair  int  `json:"repair,omitempty"` // repair bay: percent of a ship's armor fixed per turn
 	Blight  int  `json:"blight"`           // bio-weapon environment points per turn
 	Stealth int  `json:"stealth"`          // best cloak, before racial stealth
 }
@@ -325,8 +329,9 @@ func (d *Design) Stats() DesignStats {
 			s.Mining += c.Mining
 		case KindStation:
 			s.Mining += c.Mining
-			s.Station = s.Station || !c.Dock
+			s.Station = s.Station || (!c.Dock && c.Repair == 0)
 			s.Dock = s.Dock || c.Dock
+			s.Repair = max(s.Repair, c.Repair)
 		case KindColony:
 			s.Cargo += c.Cargo
 			s.CanColonize = true
@@ -653,7 +658,9 @@ type FleetStats struct {
 	Station  bool        `json:"station"` // carries a station kit
 	Dock     bool        `json:"dock"`    // carries an orbital dock kit
 	Packed   bool        `json:"packed"`  // carries a packed station
-	Blight   int         `json:"blight"`
+	// Damaged is battle damage not yet repaired; Armor already excludes it.
+	Damaged int `json:"damaged"`
+	Blight  int `json:"blight"`
 	// Stealth is the fleet's stealth percentage (its least stealthy ship,
 	// racial stealth included) before the viewer's Electronics.
 	Stealth int `json:"stealth"`
@@ -687,7 +694,8 @@ func (g *Game) FleetStats(f *Fleet) FleetStats {
 		fs.Packed = fs.Packed || ds.Packed
 		fs.Tanker = fs.Tanker || ds.Tanker
 		fs.CargoCap += ds.Cargo * s.Count
-		fs.Armor += ds.Armor * s.Count
+		fs.Armor += ds.Armor*s.Count - s.Damage
+		fs.Damaged += s.Damage
 		if !ds.Packed {
 			// Packed stations can't fire or raise shields until deployed.
 			fs.Damage += ds.Damage * s.Count

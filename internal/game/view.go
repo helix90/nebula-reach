@@ -51,6 +51,9 @@ type StackView struct {
 	Name     string `json:"name"`
 	Hull     string `json:"hull"`
 	Count    int    `json:"count"`
+	// Own stacks: battle damage on the lead ship, and one ship's armor.
+	Damage    int `json:"damage,omitempty"`
+	ShipArmor int `json:"shipArmor,omitempty"`
 }
 
 type FleetView struct {
@@ -71,6 +74,7 @@ type FleetView struct {
 	Mining    bool        `json:"mining,omitempty"`
 	MineSite  int         `json:"mineSite,omitempty"`
 	Repeat    bool        `json:"repeat,omitempty"`
+	Repair    int         `json:"repair,omitempty"` // percent of a ship's armor repaired per turn here
 	MineYield *Minerals   `json:"mineYield,omitempty"`
 	// Move is last turn's movement (x, y): heading and speed, never the
 	// destination.
@@ -349,6 +353,7 @@ func (g *Game) ViewFor(p *Player) GameView {
 				sv.Hull = HullByID(d.Hull).Name
 				if own {
 					sv.DesignID, sv.Name = d.ID, d.Name
+					sv.Damage, sv.ShipArmor = s.Damage, d.Stats().Armor
 				} else {
 					sv.Name = sv.Hull
 				}
@@ -363,6 +368,9 @@ func (g *Game) ViewFor(p *Player) GameView {
 			fv.Stats = &fs
 			fv.Waypoints = f.Waypoints
 			fv.Repeat = f.Repeat
+			if fs.Damaged > 0 {
+				fv.Repair = g.RepairRate(f.Owner, g.PlanetAt(f.X, f.Y))
+			}
 			if f.Mining {
 				fv.Mining, fv.MineSite = true, f.MineSite
 				y := g.MiningYield(f, g.Planet(f.MineSite))

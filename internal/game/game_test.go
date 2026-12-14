@@ -148,9 +148,9 @@ func TestCombat(t *testing.T) {
 	g := newTestGame(t, 2, 0, "tiny")
 	a, b := g.Players[0], g.Players[1]
 	fa := g.newFleet(a.ID, "A", 100, 100)
-	fa.Stacks = []Stack{{a.designByName("Picket").ID, 5}}
+	fa.Stacks = []Stack{{DesignID: a.designByName("Picket").ID, Count: 5}}
 	fb := g.newFleet(b.ID, "B", 100, 100)
-	fb.Stacks = []Stack{{b.designByName("Picket").ID, 1}}
+	fb.Stacks = []Stack{{DesignID: b.designByName("Picket").ID, Count: 1}}
 	g.GenerateTurn()
 	if g.Fleet(fb.ID) != nil {
 		t.Fatal("outnumbered fleet should be destroyed")
@@ -316,9 +316,9 @@ func duel(t *testing.T, a, b Design, na, nb int) (*Game, *Fleet, *Fleet) {
 	da := pa.addDesign("A", a.Hull, a.Slots...)
 	db := pb.addDesign("B", b.Hull, b.Slots...)
 	fa := g.newFleet(pa.ID, "A", 5, 5)
-	fa.Stacks = []Stack{{da.ID, na}}
+	fa.Stacks = []Stack{{DesignID: da.ID, Count: na}}
 	fb := g.newFleet(pb.ID, "B", 5, 5)
-	fb.Stacks = []Stack{{db.ID, nb}}
+	fb.Stacks = []Stack{{DesignID: db.ID, Count: nb}}
 	g.resolveCombat(rand.New(rand.NewSource(1)))
 	return g, fa, fb
 }
@@ -442,7 +442,7 @@ func TestFuelAndRamscoops(t *testing.T) {
 
 	launch := func(d *Design, fuel float64) *Fleet {
 		f := g.newFleet(p.ID, d.Name, 500, 500)
-		f.Stacks = []Stack{{d.ID, 1}}
+		f.Stacks = []Stack{{DesignID: d.ID, Count: 1}}
 		f.Fuel = fuel
 		f.Waypoints = []Waypoint{{X: 900, Y: 500, PlanetID: -1, Warp: 4}}
 		return f
@@ -451,7 +451,7 @@ func TestFuelAndRamscoops(t *testing.T) {
 	fi := launch(ion, float64(is.Fuel))
 	empty := launch(ion, 0)
 	mixed := launch(ion, float64(is.Fuel))
-	mixed.Stacks = append(mixed.Stacks, Stack{scoop.ID, 3})
+	mixed.Stacks = append(mixed.Stacks, Stack{DesignID: scoop.ID, Count: 3})
 	if st := g.FleetStats(mixed); st.Ramscoop || st.FuelUse[4] != g.FleetStats(fi).FuelUse[4] {
 		t.Errorf("ramscoop escorts should add no fuel burn: %+v", st.FuelUse)
 	}
@@ -482,12 +482,12 @@ func TestTankers(t *testing.T) {
 	}
 	x, y := home.X+40, home.Y
 	tk := g.newFleet(p.ID, "Tanker", x, y)
-	tk.Stacks = []Stack{{tanker.ID, 1}}
+	tk.Stacks = []Stack{{DesignID: tanker.ID, Count: 1}}
 	tk.Fuel = float64(tanker.Stats().Fuel)
 	wf := g.newFleet(p.ID, "War", x, y)
-	wf.Stacks = []Stack{{warship.ID, 2}}
+	wf.Stacks = []Stack{{DesignID: warship.ID, Count: 2}}
 	away := g.newFleet(p.ID, "Away", x+30, y)
-	away.Stacks = []Stack{{warship.ID, 1}}
+	away.Stacks = []Stack{{DesignID: warship.ID, Count: 1}}
 
 	g.refuel()
 	cap := float64(g.FleetStats(wf).FuelCap)
@@ -529,10 +529,10 @@ func TestAITankersRescueStrandedFleets(t *testing.T) {
 	}
 	home := g.aiNearestOwn(p, 0, 0)
 	tk := g.newFleet(p.ID, "Tanker", home.X, home.Y)
-	tk.Stacks = []Stack{{tanker.ID, 1}}
+	tk.Stacks = []Stack{{DesignID: tanker.ID, Count: 1}}
 	tk.Fuel = float64(tanker.Stats().Fuel)
 	wf := g.newFleet(p.ID, "Stranded", home.X+60, home.Y)
-	wf.Stacks = []Stack{{warship.ID, 2}}
+	wf.Stacks = []Stack{{DesignID: warship.ID, Count: 2}}
 	wf.Waypoints = []Waypoint{{X: home.X, Y: home.Y, PlanetID: home.ID, Warp: 4}}
 
 	if got := g.aiStranded(p); len(got) != 1 || got[0] != wf {
@@ -581,13 +581,13 @@ func TestMiningShips(t *testing.T) {
 	}
 	// Park the miner next to the asteroid so the trip is short.
 	f := g.newFleet(p.ID, "Miner", rock.X, rock.Y)
-	f.Stacks = []Stack{{miner.ID, 1}}
+	f.Stacks = []Stack{{DesignID: miner.ID, Count: 1}}
 	f.Fuel = float64(ms.Fuel)
 	f.Waypoints = []Waypoint{{X: rock.X, Y: rock.Y, PlanetID: rock.ID, Warp: 5, Task: TaskMine}}
 
 	// Colony ships can't settle asteroids.
 	col := g.newFleet(p.ID, "Col", rock.X, rock.Y)
-	col.Stacks = []Stack{{p.designByName("Colony Ship").ID, 1}}
+	col.Stacks = []Stack{{DesignID: p.designByName("Colony Ship").ID, Count: 1}}
 	col.Cargo.Colonists = 10
 	g.colonize(col, rock)
 	if rock.Owner >= 0 {
@@ -726,7 +726,7 @@ func TestMiningStations(t *testing.T) {
 	}
 	deploy := func(pl *Planet) *Fleet {
 		f := g.newFleet(p.ID, "Builder", pl.X, pl.Y)
-		f.Stacks = []Stack{{ship.ID, 1}}
+		f.Stacks = []Stack{{DesignID: ship.ID, Count: 1}}
 		f.Waypoints = []Waypoint{{X: pl.X, Y: pl.Y, PlanetID: pl.ID, Warp: 5, Task: TaskStation}}
 		g.arrivalTasks()
 		return f
@@ -766,7 +766,7 @@ func TestMiningStations(t *testing.T) {
 	}
 	freighter := p.designByName("Freighter")
 	c := g.newFleet(p.ID, "Collector", rock.X, rock.Y)
-	c.Stacks = []Stack{{freighter.ID, 1}}
+	c.Stacks = []Stack{{DesignID: freighter.ID, Count: 1}}
 	c.Waypoints = []Waypoint{{X: rock.X, Y: rock.Y, PlanetID: rock.ID, Warp: 5, Task: TaskMine}}
 	g.arrivalTasks()
 	stock := rs.Stock.Total()
@@ -784,7 +784,7 @@ func TestMiningStations(t *testing.T) {
 	// Armed enemies wear a station down and destroy it.
 	gun := enemy.addDesign("Gun", "corvette", "ion", "pulse", "pulse", "steel")
 	raid := g.newFleet(enemy.ID, "Raid", rock.X, rock.Y)
-	raid.Stacks = []Stack{{gun.ID, 3}}
+	raid.Stacks = []Stack{{DesignID: gun.ID, Count: 3}}
 	rng := rand.New(rand.NewSource(1))
 	for i := 0; i < 50 && g.StationAt(rock.ID) != nil; i++ {
 		g.resolveCombat(rng)
@@ -805,7 +805,7 @@ func TestStationRefits(t *testing.T) {
 		}
 	}
 	f := g.newFleet(p.ID, "Builder", rock.X, rock.Y)
-	f.Stacks = []Stack{{p.designByName("Mining Outpost").ID, 1}}
+	f.Stacks = []Stack{{DesignID: p.designByName("Mining Outpost").ID, Count: 1}}
 	g.buildStation(f, rock)
 	s := g.StationAt(rock.ID)
 	if s == nil || s.Design == nil || s.Name != rock.Name+" Outpost" {
@@ -885,7 +885,7 @@ func TestRepeatingMiningRoute(t *testing.T) {
 	}
 	miner := p.designByName("Miner")
 	f := g.newFleet(p.ID, "Route", home.X, home.Y)
-	f.Stacks = []Stack{{miner.ID, 1}}
+	f.Stacks = []Stack{{DesignID: miner.ID, Count: 1}}
 	f.Fuel = float64(miner.Stats().Fuel)
 	route := []Waypoint{
 		{PlanetID: rock.ID, Warp: 5, Task: TaskMine},
@@ -963,7 +963,7 @@ func TestLoadTasks(t *testing.T) {
 	// A repeating supply run carrying only Silicor from home to the colony.
 	freighter := p.designByName("Freighter")
 	f := g.newFleet(p.ID, "Supply", home.X, home.Y)
-	f.Stacks = []Stack{{freighter.ID, 1}}
+	f.Stacks = []Stack{{DesignID: freighter.ID, Count: 1}}
 	f.Fuel = float64(freighter.Stats().Fuel)
 	if err := g.SetWaypoints(p, f.ID, []Waypoint{
 		{PlanetID: home.ID, Warp: 5, Task: TaskLoad, Mineral: 2},
@@ -994,7 +994,7 @@ func TestLoadTasks(t *testing.T) {
 
 	// All-mineral loads split by what is there.
 	f2 := g.newFleet(p.ID, "Mixed", home.X, home.Y)
-	f2.Stacks = []Stack{{freighter.ID, 1}}
+	f2.Stacks = []Stack{{DesignID: freighter.ID, Count: 1}}
 	home.Surface = Minerals{100, 0, 300}
 	g.loadMinerals(f2, home, 0)
 	if c := f2.Cargo.Minerals; c[1] != 0 || c[0] == 0 || c[2] <= c[0] || c.Total() > hold {
@@ -1004,7 +1004,7 @@ func TestLoadTasks(t *testing.T) {
 	// Colonists: never below the floor.
 	home.Pop = minColonistsLeft + 2000
 	f3 := g.newFleet(p.ID, "Ferry", home.X, home.Y)
-	f3.Stacks = []Stack{{freighter.ID, 1}}
+	f3.Stacks = []Stack{{DesignID: freighter.ID, Count: 1}}
 	g.loadColonists(f3, home)
 	if home.Pop != minColonistsLeft || f3.Cargo.Colonists != 20 {
 		t.Errorf("pop %d, aboard %d kT", home.Pop, f3.Cargo.Colonists)
@@ -1012,12 +1012,12 @@ func TestLoadTasks(t *testing.T) {
 
 	// Loading at our station takes from its storage; elsewhere nothing.
 	sf := g.newFleet(p.ID, "Builder", rock.X, rock.Y)
-	sf.Stacks = []Stack{{p.designByName("Mining Outpost").ID, 1}}
+	sf.Stacks = []Stack{{DesignID: p.designByName("Mining Outpost").ID, Count: 1}}
 	g.buildStation(sf, rock)
 	st := g.StationAt(rock.ID)
 	st.Stock = Minerals{40, 0, 0}
 	f4 := g.newFleet(p.ID, "Pickup", rock.X, rock.Y)
-	f4.Stacks = []Stack{{freighter.ID, 1}}
+	f4.Stacks = []Stack{{DesignID: freighter.ID, Count: 1}}
 	g.loadMinerals(f4, rock, 0)
 	if f4.Cargo.Minerals != (Minerals{40, 0, 0}) || st.Stock.Total() != 0 {
 		t.Errorf("station pickup %v, stock left %v", f4.Cargo.Minerals, st.Stock)
@@ -1049,10 +1049,10 @@ func raidHome(t *testing.T, slots []string, n, defenses int, pickets int) (dealt
 	d := att.addDesign("Raider", "corvette", slots...)
 	g.Fleets = nil
 	fa := g.newFleet(att.ID, "Raid", home.X, home.Y)
-	fa.Stacks = []Stack{{d.ID, n}}
+	fa.Stacks = []Stack{{DesignID: d.ID, Count: n}}
 	if pickets > 0 {
 		fp := g.newFleet(def.ID, "Pickets", home.X, home.Y)
-		fp.Stacks = []Stack{{def.designByName("Picket").ID, pickets}}
+		fp.Stacks = []Stack{{DesignID: def.designByName("Picket").ID, Count: pickets}}
 	}
 	g.resolveCombat(rand.New(rand.NewSource(1)))
 	b := g.Battles[0]
@@ -1182,10 +1182,10 @@ func TestAIDefendsAndRetreats(t *testing.T) {
 
 	// A raid closes on the colony; our fleet at home, stronger, goes to meet it.
 	ours := g.newFleet(me.ID, "Home Fleet", home.X, home.Y)
-	ours.Stacks = []Stack{{warship.ID, 8}}
+	ours.Stacks = []Stack{{DesignID: warship.ID, Count: 8}}
 	ours.Fuel = float64(g.FleetStats(ours).FuelCap)
 	raid := g.newFleet(foe.ID, "Raid", colony.X+(colony.X-home.X)*10/dist(colony.X, colony.Y, home.X, home.Y), colony.Y+(colony.Y-home.Y)*10/dist(colony.X, colony.Y, home.X, home.Y))
-	raid.Stacks = []Stack{{foeShip.ID, 2}}
+	raid.Stacks = []Stack{{DesignID: foeShip.ID, Count: 2}}
 	g.updateIntel()
 	g.aiFleets(me)
 	if len(ours.Waypoints) == 0 || ours.Waypoints[0].PlanetID != colony.ID {
@@ -1196,10 +1196,10 @@ func TestAIDefendsAndRetreats(t *testing.T) {
 	// fleet turns up.
 	g.Fleets = nil
 	lone := g.newFleet(me.ID, "Lone", foeHome.X, foeHome.Y)
-	lone.Stacks = []Stack{{warship.ID, 1}}
+	lone.Stacks = []Stack{{DesignID: warship.ID, Count: 1}}
 	lone.Fuel = float64(g.FleetStats(lone).FuelCap)
 	big := g.newFleet(foe.ID, "Armada", foeHome.X+5, foeHome.Y)
-	big.Stacks = []Stack{{foeShip.ID, 10}}
+	big.Stacks = []Stack{{DesignID: foeShip.ID, Count: 10}}
 	g.updateIntel()
 	g.aiFleets(me)
 	if len(lone.Waypoints) == 0 || g.Planet(lone.Waypoints[0].PlanetID).Owner != me.ID {
@@ -1209,7 +1209,7 @@ func TestAIDefendsAndRetreats(t *testing.T) {
 	// A strong fleet at home attacks a weak, reachable enemy world.
 	g.Fleets = nil
 	strike := g.newFleet(me.ID, "Strike", home.X, home.Y)
-	strike.Stacks = []Stack{{warship.ID, 12}}
+	strike.Stacks = []Stack{{DesignID: warship.ID, Count: 12}}
 	strike.Fuel = float64(g.FleetStats(strike).FuelCap)
 	colony.Owner, colony.Defenses = foe.ID, 0
 	me.Intel[colony.ID] = &PlanetIntel{Turn: g.Turn, Owner: foe.ID, Pop: colony.Pop, Env: colony.Env}
@@ -1334,7 +1334,7 @@ func TestBiotechParts(t *testing.T) {
 	env := target.Env
 	seeder := p.addDesign("Seeder", "settler", "ion", "gaiaseeder")
 	f := g.newFleet(p.ID, "Seed", target.X, target.Y)
-	f.Stacks = []Stack{{seeder.ID, 1}}
+	f.Stacks = []Stack{{DesignID: seeder.ID, Count: 1}}
 	f.Cargo.Colonists = 50
 	g.colonize(f, target)
 	if target.Owner != p.ID || target.Factories != 12 || target.Mines != 12 {
@@ -1375,9 +1375,9 @@ func TestEnemyFleetNamesAndSightings(t *testing.T) {
 	g.Fleets = nil
 	ship := foe.designByName("Picket")
 	a := g.newFleet(foe.ID, "Raiders", home.X+30, home.Y)
-	a.Stacks = []Stack{{ship.ID, 2}}
+	a.Stacks = []Stack{{DesignID: ship.ID, Count: 2}}
 	b := g.newFleet(foe.ID, "Raiders", home.X+31, home.Y)
-	b.Stacks = []Stack{{ship.ID, 1}}
+	b.Stacks = []Stack{{DesignID: ship.ID, Count: 1}}
 
 	// Each enemy fleet gets its own designation; the owner sees its real name.
 	names := map[string]bool{}
@@ -1503,7 +1503,7 @@ func TestBioWeapons(t *testing.T) {
 	home.Env = b.Race.Ideal
 	home.Defenses = 0
 	f := g.newFleet(a.ID, "Blight", home.X, home.Y)
-	f.Stacks = []Stack{{d.ID, 2}}
+	f.Stacks = []Stack{{DesignID: d.ID, Count: 2}}
 	a.Messages, b.Messages = nil, nil
 	before := b.Habitability(home.Env)
 	g.blightPlanets()
@@ -1587,7 +1587,7 @@ func TestOrbitalDocks(t *testing.T) {
 	}
 	deploy := func(d *Design, pl *Planet) {
 		f := g.newFleet(p.ID, "Builder", pl.X, pl.Y)
-		f.Stacks = []Stack{{d.ID, 1}}
+		f.Stacks = []Stack{{DesignID: d.ID, Count: 1}}
 		f.Waypoints = []Waypoint{{X: pl.X, Y: pl.Y, PlanetID: pl.ID, Warp: 5, Task: TaskStation}}
 		g.arrivalTasks()
 	}
@@ -1606,14 +1606,14 @@ func TestOrbitalDocks(t *testing.T) {
 	// It refuels our fleets.
 	scout := p.designByName("Scout")
 	f := g.newFleet(p.ID, "Visitor", rock.X, rock.Y)
-	f.Stacks = []Stack{{scout.ID, 1}}
+	f.Stacks = []Stack{{DesignID: scout.ID, Count: 1}}
 	g.refuel()
 	if f.Fuel != float64(g.FleetStats(f).FuelCap) {
 		t.Fatalf("fuel %v after docking", f.Fuel)
 	}
 	// Minerals unloaded there go into its storage.
 	hauler := g.newFleet(p.ID, "Hauler", rock.X, rock.Y)
-	hauler.Stacks = []Stack{{p.designByName("Freighter").ID, 1}}
+	hauler.Stacks = []Stack{{DesignID: p.designByName("Freighter").ID, Count: 1}}
 	hauler.Cargo.Minerals = Minerals{40, 40, 40}
 	hauler.Waypoints = []Waypoint{{X: rock.X, Y: rock.Y, PlanetID: rock.ID, Warp: 5, Task: TaskUnload}}
 	g.arrivalTasks()
@@ -1637,7 +1637,7 @@ func TestOrbitalDocks(t *testing.T) {
 	}
 	// An armed enemy fleet there shuts it down.
 	foe := g.newFleet(enemy.ID, "Raider", rock.X, rock.Y)
-	foe.Stacks = []Stack{{enemy.designByName("Picket").ID, 1}}
+	foe.Stacks = []Stack{{DesignID: enemy.designByName("Picket").ID, Count: 1}}
 	f.Fuel = 0
 	g.refuel()
 	if f.Fuel != 0 || g.dockServes(rock, p.ID) {
@@ -1681,7 +1681,7 @@ func TestAIForwardDocks(t *testing.T) {
 		}
 	}
 	f := g.newFleet(p.ID, "Docker", rock.X, rock.Y)
-	f.Stacks = []Stack{{ds.ID, 1}}
+	f.Stacks = []Stack{{DesignID: ds.ID, Count: 1}}
 	f.Waypoints = []Waypoint{{X: rock.X, Y: rock.Y, PlanetID: rock.ID, Warp: 5, Task: TaskStation}}
 	g.arrivalTasks()
 	s := g.StationAt(rock.ID)
@@ -1698,7 +1698,7 @@ func TestAIForwardDocks(t *testing.T) {
 	}
 	// An enemy warship in orbit takes it off the list of bases.
 	foe := g.newFleet(enemy.ID, "Raider", rock.X, rock.Y)
-	foe.Stacks = []Stack{{enemy.designByName("Picket").ID, 1}}
+	foe.Stacks = []Stack{{DesignID: enemy.designByName("Picket").ID, Count: 1}}
 	if b := g.aiNearestBase(p, rock.X, rock.Y); b == rock {
 		t.Fatal("blockaded dock still counted as a base")
 	}
@@ -1748,18 +1748,18 @@ func TestFleetHeadingVisible(t *testing.T) {
 	g := newTestGame(t, 2, 0, "small")
 	a, b := g.Players[0], g.Players[1]
 	f := g.newFleet(b.ID, "Mover", 100, 100)
-	f.Stacks = []Stack{{b.designByName("Scout").ID, 1}}
+	f.Stacks = []Stack{{DesignID: b.designByName("Scout").ID, Count: 1}}
 	f.Fuel = 1000
 	f.Waypoints = []Waypoint{{X: 200, Y: 100, PlanetID: -1, Warp: 5}}
 	idle := g.newFleet(b.ID, "Idle", 110, 110)
-	idle.Stacks = []Stack{{b.designByName("Scout").ID, 1}}
+	idle.Stacks = []Stack{{DesignID: b.designByName("Scout").ID, Count: 1}}
 	g.moveFleets()
 	if f.Move[0] != 25 || f.Move[1] != 0 || idle.Move != ([2]float64{}) {
 		t.Fatalf("moves %v / %v", f.Move, idle.Move)
 	}
 	// The other empire sees the movement (heading and speed), never the orders.
 	scout := g.newFleet(a.ID, "Watcher", f.X, f.Y)
-	scout.Stacks = []Stack{{a.designByName("Scout").ID, 1}}
+	scout.Stacks = []Stack{{DesignID: a.designByName("Scout").ID, Count: 1}}
 	for _, fv := range g.ViewFor(a).Fleets {
 		if fv.ID == f.ID && (fv.Move == nil || fv.Move[0] != 25 || len(fv.Waypoints) != 0) {
 			t.Fatalf("enemy fleet view %+v", fv)
@@ -1785,7 +1785,7 @@ func TestTwoLevelScanners(t *testing.T) {
 	r := g.PlanetScanRange(home)
 	place := func(name string, d float64, ships int) *Fleet {
 		f := g.newFleet(b.ID, name, home.X+d, home.Y)
-		f.Stacks = []Stack{{b.designByName("Picket").ID, ships}}
+		f.Stacks = []Stack{{DesignID: b.designByName("Picket").ID, Count: ships}}
 		f.Move = [2]float64{-9, 0}
 		return f
 	}
@@ -1881,7 +1881,7 @@ func TestInterceptFleets(t *testing.T) {
 	}
 	mk := func(p *Player, design string, x, y float64) *Fleet {
 		f := g.newFleet(p.ID, design, cx+x, cy+y)
-		f.Stacks = []Stack{{p.designByName(design).ID, 2}}
+		f.Stacks = []Stack{{DesignID: p.designByName(design).ID, Count: 2}}
 		f.Fuel = 1000
 		return f
 	}
@@ -1969,20 +1969,20 @@ func TestStealth(t *testing.T) {
 	seen := func(f *Fleet) (bool, bool) { return g.fleetSeen(a, g.scanners(a), f) }
 
 	// 35% stealth: scanner range shrinks to 0.65r and detection to 1.3r.
-	close := place(r*0.8, Stack{cloaked.ID, 2})
+	close := place(r*0.8, Stack{DesignID: cloaked.ID, Count: 2})
 	if s, d := seen(close); s || !d {
 		t.Fatalf("cloaked fleet at 0.8r: scanned %v detected %v", s, d)
 	}
-	mid := place(r*1.5, Stack{cloaked.ID, 2})
+	mid := place(r*1.5, Stack{DesignID: cloaked.ID, Count: 2})
 	if _, d := seen(mid); d {
 		t.Fatal("cloaked fleet at 1.5r should be hidden")
 	}
-	open := place(r*1.5, Stack{plain.ID, 2})
+	open := place(r*1.5, Stack{DesignID: plain.ID, Count: 2})
 	if _, d := seen(open); !d {
 		t.Fatal("an uncloaked fleet at 1.5r is a contact")
 	}
 	// A fleet is only as stealthy as its least stealthy ship.
-	mixed := place(r*0.8, Stack{cloaked.ID, 2}, Stack{plain.ID, 1})
+	mixed := place(r*0.8, Stack{DesignID: cloaked.ID, Count: 2}, Stack{DesignID: plain.ID, Count: 1})
 	if g.FleetStats(mixed).Stealth != 0 {
 		t.Fatalf("mixed fleet stealth %d", g.FleetStats(mixed).Stealth)
 	}
@@ -2014,13 +2014,13 @@ func TestStealth(t *testing.T) {
 		t.Fatalf("racial stealth %d", s)
 	}
 	veil := b.addDesign("Shade", "corvette", "ion", "pulse", "pulse", "voidshroud")
-	if s := g.FleetStats(place(0, Stack{veil.ID, 1})).Stealth; s != MaxStealth {
+	if s := g.FleetStats(place(0, Stack{DesignID: veil.ID, Count: 1})).Stealth; s != MaxStealth {
 		t.Fatalf("stealth cap: %d", s)
 	}
 	// Hidden fleets can't be targeted for interception.
 	a.Tech[FieldElectronics] = 0
 	hunter := g.newFleet(a.ID, "Hunter", home.X, home.Y)
-	hunter.Stacks = []Stack{{a.designByName("Picket").ID, 1}}
+	hunter.Stacks = []Stack{{DesignID: a.designByName("Picket").ID, Count: 1}}
 	if err := g.SetWaypoints(a, hunter.ID, []Waypoint{{FleetID: mid.ID}}); err == nil {
 		t.Fatal("targeting a hidden fleet should fail")
 	}
@@ -2038,12 +2038,12 @@ func TestBlockadeStopsColonizing(t *testing.T) {
 		}
 	}
 	colony := g.newFleet(a.ID, "Settlers", target.X, target.Y)
-	colony.Stacks = []Stack{{a.designByName("Colony Ship").ID, 3}}
+	colony.Stacks = []Stack{{DesignID: a.designByName("Colony Ship").ID, Count: 3}}
 	colony.Cargo.Colonists = 25
 	colony.Fuel = 500
 	colony.Waypoints = []Waypoint{{X: target.X, Y: target.Y, PlanetID: target.ID, Warp: 5, Task: TaskColonize}}
 	picket := g.newFleet(b.ID, "Blockade", target.X, target.Y)
-	picket.Stacks = []Stack{{b.designByName("Picket").ID, 1}}
+	picket.Stacks = []Stack{{DesignID: b.designByName("Picket").ID, Count: 1}}
 	picket.Fuel = 500
 
 	g.GenerateTurn()
@@ -2071,10 +2071,10 @@ func TestBlockadeStopsColonizing(t *testing.T) {
 	// An AI drops a blockaded colonize order rather than waiting forever.
 	b.IsAI = true
 	f := g.newFleet(b.ID, "AI settlers", target.X, target.Y)
-	f.Stacks = []Stack{{b.designByName("Colony Ship").ID, 1}}
+	f.Stacks = []Stack{{DesignID: b.designByName("Colony Ship").ID, Count: 1}}
 	f.Waypoints = []Waypoint{{X: target.X, Y: target.Y, PlanetID: -1, Task: TaskStation}}
 	guard := g.newFleet(a.ID, "Guard", target.X, target.Y)
-	guard.Stacks = []Stack{{a.designByName("Picket").ID, 1}}
+	guard.Stacks = []Stack{{DesignID: a.designByName("Picket").ID, Count: 1}}
 	f.Waypoints[0].PlanetID = target.ID
 	if !g.blockedTask(f, f.Waypoints[0]) || len(f.Waypoints) != 0 {
 		t.Fatalf("AI order under blockade: %v", f.Waypoints)
@@ -2093,9 +2093,9 @@ func TestAIWarningTurns(t *testing.T) {
 	g.Fleets, g.Stations = nil, nil
 	a.Tech[FieldElectronics], b.Tech[FieldElectronics] = 0, 0
 	plain := g.newFleet(a.ID, "Plain", 0, 0)
-	plain.Stacks = []Stack{{a.designByName("Picket").ID, 4}}
+	plain.Stacks = []Stack{{DesignID: a.designByName("Picket").ID, Count: 4}}
 	ghost := g.newFleet(a.ID, "Ghost", 0, 0)
-	ghost.Stacks = []Stack{{a.addDesign("Ghost", "corvette", "ion", "pulse", "pulse", "phasecloak").ID, 4}}
+	ghost.Stacks = []Stack{{DesignID: a.addDesign("Ghost", "corvette", "ion", "pulse", "pulse", "phasecloak").ID, Count: 4}}
 	sc := g.scanners(b)
 	wp := g.aiWarningTurns(b, sc, plain, g.FleetStats(plain), home)
 	wg := g.aiWarningTurns(b, sc, ghost, g.FleetStats(ghost), home)
@@ -2126,9 +2126,9 @@ func TestCloakedAmbush(t *testing.T) {
 		g.Fleets = nil
 		ghost := a.addDesign("Ghost", "corvette", "ion", "lance", "lance", "phasecloak")
 		fa := g.newFleet(a.ID, "Ghosts", 5, 5)
-		fa.Stacks = []Stack{{ghost.ID, 3}}
+		fa.Stacks = []Stack{{DesignID: ghost.ID, Count: 3}}
 		fb := g.newFleet(b.ID, "Line", 5, 5)
-		fb.Stacks = []Stack{{b.designByName("Picket").ID, 3}}
+		fb.Stacks = []Stack{{DesignID: b.designByName("Picket").ID, Count: 3}}
 		if unseen {
 			g.unseen = map[int]map[int]bool{fa.ID: {b.ID: true}}
 		}
@@ -2174,11 +2174,11 @@ func TestCloakedAmbush(t *testing.T) {
 	r := g.PlanetScanRange(home)
 	cloak := a.addDesign("Ghost", "corvette", "ion", "pulse", "pulse", "phasecloak")
 	far := g.newFleet(a.ID, "Far", home.X+r*1.2, home.Y)
-	far.Stacks = []Stack{{cloak.ID, 1}}
+	far.Stacks = []Stack{{DesignID: cloak.ID, Count: 1}}
 	near := g.newFleet(a.ID, "Near", home.X+r*0.5, home.Y)
-	near.Stacks = []Stack{{cloak.ID, 1}}
+	near.Stacks = []Stack{{DesignID: cloak.ID, Count: 1}}
 	plain := g.newFleet(a.ID, "Plain", home.X+r*3, home.Y)
-	plain.Stacks = []Stack{{a.designByName("Picket").ID, 1}}
+	plain.Stacks = []Stack{{DesignID: a.designByName("Picket").ID, Count: 1}}
 	u := g.unseenCloaked()
 	if !u[far.ID][b.ID] || u[near.ID][b.ID] || u[plain.ID] != nil {
 		t.Fatalf("unseen: %v", u)

@@ -885,7 +885,12 @@ func (g *Game) aiStationDesigns(p *Player) {
 		set("AI Outpost", "outpost", weapon, "drillrig", drill)
 	}
 	if dock := ComponentByID("dockmodule"); p.CanUse(dock) && p.HasTech(HullByID("platform").Req) {
-		set("AI Dock", "platform", weapon, weapon, weapon, "dockmodule", drill, armor)
+		// Its forward dock patches up the fleets that gather there.
+		bay := g.bestStationPart(p, KindStation, func(a, b *Component) bool { return a.Repair > b.Repair })
+		if c := ComponentByID(bay); c == nil || c.Repair == 0 {
+			bay = armor
+		}
+		set("AI Dock", "platform", weapon, weapon, weapon, "dockmodule", drill, bay)
 	}
 }
 

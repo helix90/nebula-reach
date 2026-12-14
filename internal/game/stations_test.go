@@ -30,7 +30,7 @@ func stationTestGame(t *testing.T) (*Game, *Player, *Player, *Planet) {
 
 func placeStation(g *Game, p *Player, d *Design, pl *Planet) *Station {
 	f := g.newFleet(p.ID, "Tow", pl.X, pl.Y)
-	f.Stacks = []Stack{{d.ID, 1}}
+	f.Stacks = []Stack{{DesignID: d.ID, Count: 1}}
 	g.buildStation(f, pl)
 	return g.StationAt(pl.ID)
 }
@@ -63,7 +63,7 @@ func TestStationDesignRules(t *testing.T) {
 		t.Fatalf("packed stats %+v", ds)
 	}
 	f := g.newFleet(p.ID, "Tow", 0, 0)
-	f.Stacks = []Stack{{fort.ID, 1}}
+	f.Stacks = []Stack{{DesignID: fort.ID, Count: 1}}
 	if fs := g.FleetStats(f); fs.Damage != 0 || fs.Shield != 0 || fs.MaxWarp != TowWarp || fs.Mining != 0 {
 		t.Errorf("packed fleet stats %+v", fs)
 	}
@@ -95,7 +95,7 @@ func TestStationsFight(t *testing.T) {
 	// can't use it.
 	tug := enemy.addDesign("Tug", "outpost", "", "drillrig", "")
 	tf := g.newFleet(enemy.ID, "Tug", rock.X, rock.Y)
-	tf.Stacks = []Stack{{tug.ID, 1}}
+	tf.Stacks = []Stack{{DesignID: tug.ID, Count: 1}}
 	if !g.blockedTask(tf, Waypoint{PlanetID: rock.ID, Task: TaskStation}) {
 		t.Error("an armed station should block enemy station building")
 	}
@@ -104,7 +104,7 @@ func TestStationsFight(t *testing.T) {
 	// A couple of light raiders lose to it; it keeps its damage afterwards.
 	gun := enemy.addDesign("Gun", "corvette", "ion", "pulse", "pulse", "steel")
 	raid := g.newFleet(enemy.ID, "Raid", rock.X, rock.Y)
-	raid.Stacks = []Stack{{gun.ID, 2}}
+	raid.Stacks = []Stack{{DesignID: gun.ID, Count: 2}}
 	g.resolveCombat(rand.New(rand.NewSource(1)))
 	if raid.ShipCount() != 0 {
 		t.Errorf("raiders left: %d", raid.ShipCount())
@@ -138,7 +138,7 @@ func TestStationsFight(t *testing.T) {
 	// A big fleet destroys it, and both sides hear about it.
 	cruiser := enemy.addDesign("Cruiser", "cruiser", "fusion", "fusion", "lance", "lance", "lance", "lance", "nanoweave", "nanoweave", "phase")
 	big := g.newFleet(enemy.ID, "Armada", rock.X, rock.Y)
-	big.Stacks = []Stack{{cruiser.ID, 6}}
+	big.Stacks = []Stack{{DesignID: cruiser.ID, Count: 6}}
 	for i := 0; i < 5 && g.StationAt(rock.ID) != nil; i++ {
 		g.resolveCombat(rand.New(rand.NewSource(int64(i))))
 	}
@@ -155,9 +155,9 @@ func TestStationsFight(t *testing.T) {
 
 	// A packed station under tow is a helpless target.
 	tow := g.newFleet(p.ID, "Tow", 7, 7)
-	tow.Stacks = []Stack{{fort.ID, 1}}
+	tow.Stacks = []Stack{{DesignID: fort.ID, Count: 1}}
 	pirate := g.newFleet(enemy.ID, "Pirate", 7, 7)
-	pirate.Stacks = []Stack{{gun.ID, 1}}
+	pirate.Stacks = []Stack{{DesignID: gun.ID, Count: 1}}
 	g.resolveCombat(rand.New(rand.NewSource(3)))
 	rec = g.Battles[len(g.Battles)-1]
 	for _, r := range rec.Rounds {
@@ -216,4 +216,103 @@ func TestStationUpkeepAndConversion(t *testing.T) {
 		t.Errorf("kit station %+v", s)
 	}
 	g.GenerateTurn()
+}
+
+func TestShipDamageAndRepair(t *testing.T) {
+	g, p, enemy, rock := stationTestGame(t)
+	var home *Planet
+	for _, pl := range g.Planets {
+		if pl.Owner == p.ID {
+			home = pl
+		}
+	}
+	cruiser := p.addDesign("Cruiser", "cruiser", "fusion", "fusion", "lance", "lance", "lance", "lance", "steel", "", "")
+	armor := cruiser.Stats().Armor
+	gun := enemy.addDesign("Gun", "corvette", "ion", "siege", "siege", "")
+
+	// A battle leaves damage on the surviving lead ship.
+	f := g.newFleet(p.ID, "Cruisers", 7, 7)
+	f.Stacks = []Stack{{DesignID: cruiser.ID, Count: 2}}
+	foe := g.newFleet(enemy.ID, "Raid", 7, 7)
+	foe.Stacks = []Stack{{DesignID: gun.ID, Count: 2}}
+	g.resolveCombat(rand.New(rand.NewSource(1)))
+	if foe.ShipCount() != 0 || f.ShipCount() != 2 {
+		t.Fatalf("battle went wrong: ours %d, theirs %d", f.ShipCount(), foe.ShipCount())
+	}
+	dmg := f.Stacks[0].Damage
+	if dmg <= 0 || dmg >= armor {
+		t.Fatalf("damage after battle %d (armor %d)", dmg, armor)
+	}
+	if fs := g.FleetStats(f); fs.Armor != 2*armor-dmg || fs.Damaged != dmg {
+		t.Errorf("fleet armor %d, damaged %d", fs.Armor, fs.Damaged)
+	}
+	// It carries into the next battle.
+	if c := g.newShipCombatant(f, 0); c.leadDmg != float64(dmg) {
+		t.Errorf("next battle starts with %v damage", c.leadDmg)
+	}
+
+	// Splitting off one ship leaves the damaged lead behind; merging pools it.
+	f.Stacks[0].Damage = armor - 10
+	nf, err := g.SplitFleet(p, f.ID, cruiser.ID, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.Stacks[0].Damage != armor-10 || nf.Stacks[0].Damage != 0 {
+		t.Errorf("split damage %d / %d", f.Stacks[0].Damage, nf.Stacks[0].Damage)
+	}
+	nf.Stacks[0].Damage = 50
+	if err := g.MergeFleets(p, f.ID, nf.ID); err != nil {
+		t.Fatal(err)
+	}
+	if f.Stacks[0].Damage != armor-1 {
+		t.Errorf("merged damage %d, want capped at %d", f.Stacks[0].Damage, armor-1)
+	}
+
+	// No repairs in deep space.
+	f.Stacks[0].Damage = 500
+	g.repairShips()
+	if f.Stacks[0].Damage != 500 {
+		t.Errorf("repaired in deep space: %d", f.Stacks[0].Damage)
+	}
+	// Our own world repairs a fifth of a ship's armor a turn...
+	f.X, f.Y = home.X, home.Y
+	g.repairShips()
+	if want := 500 - armor*shipyardRepair/100; f.Stacks[0].Damage != max(0, want) {
+		t.Errorf("home repair left %d, want %d", f.Stacks[0].Damage, want)
+	}
+	// ...but not with an armed enemy in orbit.
+	f.Stacks[0].Damage = 500
+	raid := g.newFleet(enemy.ID, "Siege", home.X, home.Y)
+	raid.Stacks = []Stack{{DesignID: gun.ID, Count: 1}}
+	g.repairShips()
+	if f.Stacks[0].Damage != 500 || g.RepairRate(p.ID, home) != 0 {
+		t.Error("repaired under siege")
+	}
+	g.Fleets = g.Fleets[:len(g.Fleets)-1]
+
+	// A repair bay works anywhere we have a station, and faster.
+	bay := p.addDesign("Bay", "outpost", "", "repairbay", "fortress")
+	s := placeStation(g, p, bay, rock)
+	if g.RepairRate(p.ID, rock) != 50 || !strings.Contains(stationSummary(s), "repair bay") {
+		t.Fatalf("repair rate at the bay %d", g.RepairRate(p.ID, rock))
+	}
+	f.X, f.Y = rock.X, rock.Y
+	f.Stacks[0].Damage = armor - 1
+	g.repairShips()
+	if want := armor - 1 - armor/2; f.Stacks[0].Damage != want {
+		t.Errorf("bay repair left %d, want %d", f.Stacks[0].Damage, want)
+	}
+	// The bay speeds up the station's own repairs too.
+	s.Armor = 1
+	g.repairStations()
+	if s.Armor != 1+s.MaxArmor/2 {
+		t.Errorf("station armor after a turn %d/%d", s.Armor, s.MaxArmor)
+	}
+	// The AI's forward dock carries one.
+	q := g.Players[1]
+	q.IsAI = true
+	g.aiDesigns(q)
+	if d := q.designByName("AI Dock"); d == nil || d.Stats().Repair == 0 {
+		t.Errorf("AI dock %+v", d)
+	}
 }

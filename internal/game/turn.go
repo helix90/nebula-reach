@@ -1018,7 +1018,7 @@ func (g *Game) buildQueue(pl *Planet, owner *Player, avail int) int {
 		d := owner.Design(id)
 		n := built[id]
 		f := g.newFleet(owner.ID, fmt.Sprintf("%s #%d", d.Name, g.NextFleetID+1), pl.X, pl.Y)
-		f.Stacks = []Stack{{id, n}}
+		f.Stacks = []Stack{{DesignID: id, Count: n}}
 		fs := g.FleetStats(f)
 		f.Fuel = float64(fs.FuelCap)
 		if fs.CanColonize {
@@ -1620,23 +1620,83 @@ func (g *Game) stationMining() {
 	}
 }
 
-// repairStations has crews patch up a tenth of a station's armor each turn
-// no armed enemy sits in its orbit. Attacks on stations happen in battle.
+// Repairs. Crews patch up a station's armor each turn no armed enemy is in
+// its orbit: a tenth, or its repair bay's rate if that is faster. Damaged
+// ships repair at our own worlds and working docks (shipyardRepair), and
+// faster at a station with a repair bay; nowhere else. Attacks on stations
+// and ships happen in battle.
+const (
+	stationRepair  = 10 // percent of a station's armor per turn
+	shipyardRepair = 20 // percent of a ship's armor per turn
+)
+
+// hostileAt reports whether an armed fleet of another empire is at (x, y).
+func (g *Game) hostileAt(owner int, x, y float64) bool {
+	for _, f := range g.Fleets {
+		if f.Owner != owner && dist(f.X, f.Y, x, y) < 0.01 && g.FleetStats(f).Damage > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// RepairRate is the percent of a ship's armor our ships at pl repair each
+// turn: 0 when there's nowhere to repair or an armed enemy is in orbit.
+func (g *Game) RepairRate(owner int, pl *Planet) int {
+	if pl == nil {
+		return 0
+	}
+	rate := 0
+	if pl.Owner == owner || g.dockServes(pl, owner) {
+		rate = shipyardRepair
+	}
+	if st := g.StationAt(pl.ID); st != nil && st.Owner == owner && st.Design != nil && (pl.Owner < 0 || pl.Owner == owner) {
+		rate = max(rate, st.Design.Stats().Repair)
+	}
+	if rate > 0 && g.hostileAt(owner, pl.X, pl.Y) {
+		return 0
+	}
+	return rate
+}
+
 func (g *Game) repairStations() {
 	for _, s := range g.Stations {
 		pl := g.Planet(s.PlanetID)
-		if pl == nil || s.Armor >= s.MaxArmor {
+		if pl == nil || s.Armor >= s.MaxArmor || g.hostileAt(s.Owner, pl.X, pl.Y) {
 			continue
 		}
-		hostile := false
-		for _, f := range g.Fleets {
-			if f.Owner != s.Owner && dist(f.X, f.Y, pl.X, pl.Y) < 0.01 && g.FleetStats(f).Damage > 0 {
-				hostile = true
-				break
-			}
+		rate := stationRepair
+		if s.Design != nil {
+			rate = max(rate, s.Design.Stats().Repair)
 		}
-		if !hostile {
-			s.Armor = min(s.MaxArmor, s.Armor+max(1, s.MaxArmor/10))
+		s.Armor = min(s.MaxArmor, s.Armor+max(1, s.MaxArmor*rate/100))
+	}
+	g.repairShips()
+}
+
+// repairShips fixes battle damage on our ships at our worlds, docks and
+// repair bays.
+func (g *Game) repairShips() {
+	for _, f := range g.Fleets {
+		owner := g.Player(f.Owner)
+		if owner == nil {
+			continue
+		}
+		var rate int
+		checked := false
+		for i := range f.Stacks {
+			st := &f.Stacks[i]
+			if st.Damage <= 0 {
+				continue
+			}
+			if !checked {
+				rate, checked = g.RepairRate(f.Owner, g.PlanetAt(f.X, f.Y)), true
+			}
+			d := owner.Design(st.DesignID)
+			if rate == 0 || d == nil {
+				continue
+			}
+			st.Damage = max(0, st.Damage-max(1, d.Stats().Armor*rate/100))
 		}
 	}
 }
