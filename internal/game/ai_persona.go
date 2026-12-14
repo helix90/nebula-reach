@@ -31,6 +31,7 @@ type aiPersona struct {
 	LightHulls  bool    // many cheap hulls rather than the heaviest
 	Raider      bool    // hits soft, undefended worlds and avoids fair fights
 	Defender    bool    // keeps the fleet home until it greatly outclasses a target
+	Stealthy    bool    // prefers targets whose scanners won't see its fleets coming
 }
 
 // Research field order: Energy, Weapons, Propulsion, Construction,
@@ -75,7 +76,7 @@ var aiPersonas = map[string]*aiPersona{
 		Doctrine: 1, Research: [NumFields]float64{1.1, 1.2, 1, 1.2, 1.2, 1}, ResearchPct: 30,
 		Scouts: 4, Colonizers: 6, MinHab: 10, ColonyPop: 25000,
 		Miners: 3, Stations: 2, DefenseTurn: 25, DefenseRate: 2,
-		WarTurn: 12, MaxWarQueue: 2, MinFleet: 4, AttackRatio: 1.6, Raider: true},
+		WarTurn: 12, MaxWarQueue: 2, MinFleet: 4, AttackRatio: 1.6, Raider: true, Stealthy: true},
 }
 
 // raceStyles gives each race's default AI style.

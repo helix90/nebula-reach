@@ -1,6 +1,9 @@
 package game
 
-import "sort"
+import (
+	"math"
+	"sort"
+)
 
 // ---- AI war planning: strength estimates, defense, targeting, retreat ----
 
@@ -226,6 +229,23 @@ func (g *Game) aiWarships(p *Player, home *Planet, warFleets []*Fleet) {
 	}
 }
 
+// aiSurpriseBonus multiplies a Stealthy AI's value for targets that get
+// under one, and under two, turns of warning.
+var aiSurpriseBonus = [2]float64{2, 1.4}
+
+// aiWarningTurns estimates how many turns of warning the owner of pl gets
+// before fleet f arrives: how far from pl its scanners (sc) would first
+// detect the fleet, given its stealth, over the fleet's speed per turn.
+func (g *Game) aiWarningTurns(owner *Player, sc [][3]float64, f *Fleet, fs FleetStats, pl *Planet) float64 {
+	mult := 1 - g.FleetStealth(owner, f)
+	reach := 0.0
+	for _, s := range sc {
+		reach = math.Max(reach, s[2]*mult*DetectMult-dist(s[0], s[1], pl.X, pl.Y))
+	}
+	speed := float64(max(1, fs.IdealWarp*fs.IdealWarp))
+	return reach / speed
+}
+
 // aiRetreat sends a fleet back to the nearest friendly world.
 func (g *Game) aiRetreat(p *Player, f *Fleet, fs FleetStats) {
 	if dock := g.aiNearestBase(p, f.X, f.Y); dock != nil && dist(dock.X, dock.Y, f.X, f.Y) > 0.01 {
@@ -260,6 +280,7 @@ func (g *Game) aiLaunch(p *Player, f *Fleet, enemies []*Fleet) {
 		}
 	}
 	mine := fleetStrength(fs).power()
+	scan := map[int][][3]float64{}
 	var best *Planet
 	bestV := 0.0
 	for _, pl := range targets {
@@ -274,6 +295,18 @@ func (g *Game) aiLaunch(p *Player, f *Fleet, enemies []*Fleet) {
 		value := 1 + float64(in.Pop)/10000 + float64(in.Factories)/20
 		if per.Raider && in.Defenses == 0 {
 			value *= 2.5
+		}
+		if per.Stealthy {
+			// Strike where the defender gets little or no warning.
+			if _, ok := scan[in.Owner]; !ok {
+				scan[in.Owner] = g.scanners(g.Players[in.Owner])
+			}
+			switch w := g.aiWarningTurns(g.Players[in.Owner], scan[in.Owner], f, fs, pl); {
+			case w < 1:
+				value *= aiSurpriseBonus[0]
+			case w < 2:
+				value *= aiSurpriseBonus[1]
+			}
 		}
 		if per.Defender {
 			// Defenders strike close to home.

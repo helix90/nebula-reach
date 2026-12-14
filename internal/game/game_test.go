@@ -2062,3 +2062,35 @@ func TestBlockadeStopsColonizing(t *testing.T) {
 		t.Fatalf("AI order under blockade: %v", f.Waypoints)
 	}
 }
+
+func TestAIWarningTurns(t *testing.T) {
+	g := newTestGame(t, 2, 0, "medium")
+	a, b := g.Players[0], g.Players[1]
+	var home *Planet
+	for _, pl := range g.Planets {
+		if pl.Owner == b.ID {
+			home = pl
+		}
+	}
+	g.Fleets, g.Stations = nil, nil
+	a.Tech[FieldElectronics], b.Tech[FieldElectronics] = 0, 0
+	plain := g.newFleet(a.ID, "Plain", 0, 0)
+	plain.Stacks = []Stack{{a.designByName("Picket").ID, 4}}
+	ghost := g.newFleet(a.ID, "Ghost", 0, 0)
+	ghost.Stacks = []Stack{{a.addDesign("Ghost", "corvette", "ion", "pulse", "pulse", "phasecloak").ID, 4}}
+	sc := g.scanners(b)
+	wp := g.aiWarningTurns(b, sc, plain, g.FleetStats(plain), home)
+	wg := g.aiWarningTurns(b, sc, ghost, g.FleetStats(ghost), home)
+	if !(wg < wp) || math.Abs(wg-wp*0.45) > 0.01 {
+		t.Fatalf("warning: plain %.2f turns, cloaked %.2f (want 45%% of plain)", wp, wg)
+	}
+	// Better Electronics on the defender's side gives back warning time:
+	// level 20 cuts 40 points, leaving the 55% cloak at 15%.
+	b.Tech[FieldElectronics] = 20
+	if w := g.aiWarningTurns(b, sc, ghost, g.FleetStats(ghost), home); math.Abs(w-wp*0.85) > 0.01 {
+		t.Fatalf("Electronics 20 against a 55%% cloak: %.2f vs plain %.2f", w, wp)
+	}
+	if !aiPersonas["infiltrator"].Stealthy {
+		t.Fatal("the Infiltrator should prefer unseen targets")
+	}
+}
