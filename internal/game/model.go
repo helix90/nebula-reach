@@ -507,6 +507,15 @@ func (g *Game) Migrate() bool {
 			}
 		}
 	}
+	if g.Version < 5 && g.Status == StatusActive {
+		// Version 5 halved every race's population growth.
+		for _, p := range g.Players {
+			p.Race.Growth /= 2
+			if !p.Eliminated {
+				p.Message("Population now grows half as fast: a homeworld takes about 75 turns, not 40, to fill.")
+			}
+		}
+	}
 	if g.convertStations() {
 		changed = true
 	}
@@ -874,7 +883,7 @@ func (g *Game) MiningYield(f *Fleet, pl *Planet) Minerals {
 }
 
 // CurrentVersion is the save format written by this build.
-const CurrentVersion = 4
+const CurrentVersion = 5
 
 // HomeworldMinConc is the floor under a homeworld's mineral concentrations:
 // its core deposits never run dry, however hard it is mined.

@@ -52,7 +52,7 @@ function raceCard(id) {
   const env = catalog.envNames.map((n, i) => `<tr><td>${n}</td><td>${a.ideal[i]} ± ${a.tolerances[i]}</td>
     <td style="width:45%"><div class="env-bar" style="margin:0"><div class="range" style="left:${Math.max(0, a.ideal[i] - a.tolerances[i])}%;width:${Math.min(100, a.ideal[i] + a.tolerances[i]) - Math.max(0, a.ideal[i] - a.tolerances[i])}%"></div></div></td></tr>`).join('');
   return `<div class="race-card"><p>${esc(a.description)}</p>
-    <table class="kv"><tr><td>Trait</td><td>${esc(a.trait)}</td><td></td></tr><tr><td>Growth</td><td>${Math.round(a.growth * 100)}% / turn</td><td></td></tr>${env}</table>
+    <table class="kv"><tr><td>Trait</td><td>${esc(a.trait)}</td><td></td></tr><tr><td>Growth</td><td>${+(a.growth * 100).toFixed(1)}% / turn</td><td></td></tr>${env}</table>
     ${u ? `<p><b class="unique">★ ${esc(u.name)}</b> <span class="muted">— unique ${esc(u.kind)} ${compSummary(u)}. Starts with the <i>${esc(a.sigName)}</i> design.</span></p>` : ''}</div>`;
 }
 const costStr = (c) => `${c.resources}R ${c.minerals.map((m, i) => `${m}${catalog.minerals[i][0]}`).join(' ')}`;
@@ -1240,7 +1240,7 @@ class GameUI {
       ${u ? `<div style="margin-top:4px"><b class="unique">★ ${esc(u.name)}</b> <span class="muted">unique ${esc(u.kind)} ${compSummary(u)}</span></div>` : ''}
       <table class="kv" style="margin-top:8px"><tr><td>Population</td><td>${fmt(t.pop)}</td></tr><tr><td>Resources</td><td>${fmt(t.resources)}/turn (${fmt(t.research)} to research${t.upkeep ? `, less ${t.upkeep} station upkeep` : ''})</td></tr>
       <tr><td>Minerals on planets</td><td>${t.minerals.map((m, i) => `${fmt(m)} ${catalog.minerals[i]}`).join(', ')}</td></tr>
-      <tr><td>Growth rate</td><td>${(me.growth * 100).toFixed(1).replace(/\.0$/, '')}% / turn${me.growth > me.race.growth + 1e-9 ? ` <span class="muted">(race ${Math.round(me.race.growth * 100)}% + genetics)</span>` : ''}</td></tr>
+      <tr><td>Growth rate</td><td>${(me.growth * 100).toFixed(1).replace(/\.0$/, '')}% / turn${me.growth > me.race.growth + 1e-9 ? ` <span class="muted">(race ${+(me.race.growth * 100).toFixed(1)}% + genetics)</span>` : ''}</td></tr>
       ${catalog.envNames.map((n, i) => `<tr><td>Ideal ${n.toLowerCase()}</td><td>${me.race.ideal[i]} ± ${me.tolerance[i]}</td></tr>`).join('')}</table>`;
     h += `<h4>Planets (${mine.length})</h4><table class="grid"><tr><th>Name</th><th>Pop</th><th>Res</th><th>Hab</th></tr>
       ${mine.sort((x, y) => y.pop - x.pop).map((p) => `<tr class="clickable" data-planet="${p.id}"><td>${esc(p.name)}</td><td>${fmt(p.pop)}</td><td>${p.resources}</td><td>${p.hab}%</td></tr>`).join('')}</table>`;

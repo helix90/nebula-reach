@@ -1141,7 +1141,7 @@ func TestEveryRaceHasAnAIPersona(t *testing.T) {
 func TestAIPersonasPlayDifferently(t *testing.T) {
 	g := aiDuel(t, "ossuan", "lyrran")
 	swarm, tech := g.Players[0], g.Players[1]
-	for i := 0; i < 30; i++ {
+	for i := 0; i < 40; i++ {
 		g.GenerateTurn()
 	}
 	// Compare peacetime research: drop the fleets so neither feels threatened.
@@ -1153,7 +1153,7 @@ func TestAIPersonasPlayDifferently(t *testing.T) {
 	}
 	war := func(p *Player) int { return g.aiCountShips(p, func(s DesignStats) bool { return s.Damage > 0 }) }
 	if war(swarm) <= war(tech) {
-		t.Fatalf("Swarm should have more warships by turn 30: %d vs %d", war(swarm), war(tech))
+		t.Fatalf("Swarm should have more warships by turn 40: %d vs %d", war(swarm), war(tech))
 	}
 	// Light-hull personas build one size down once bigger hulls are known.
 	for _, p := range g.Players {
