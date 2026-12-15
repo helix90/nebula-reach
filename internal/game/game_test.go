@@ -357,19 +357,19 @@ func TestMissilesBypassShields(t *testing.T) {
 }
 
 func TestDamageSpreadsAcrossShips(t *testing.T) {
-	// 300 damage on ten 100-armor ships: a third wears every ship down by
-	// 10, the rest kills two worn ships and leaves 20 on the next one.
+	// 400 damage on ten 100-armor ships: half wears every ship down by 20,
+	// the rest kills two worn ships and leaves 40 on the next one.
 	c := &combatant{armor: 100, count: 10, start: 10}
-	c.hit(300, 0)
-	if c.count != 8 || math.Abs(c.wear-10) > 1e-9 || math.Abs(c.leadDmg-20) > 1e-9 {
+	c.hit(400, 0)
+	if c.count != 8 || math.Abs(c.wear-20) > 1e-9 || math.Abs(c.leadDmg-40) > 1e-9 {
 		t.Fatalf("count %d, wear %v, lead %v", c.count, c.wear, c.leadDmg)
 	}
-	// The ships destroyed took their wear with them: 8 ships at 90, less 20.
-	if left := float64(c.count)*(c.armor-c.wear) - c.leadDmg; math.Abs(left-700) > 1e-9 {
+	// The ships destroyed took their wear with them: 8 ships at 80, less 40.
+	if left := float64(c.count)*(c.armor-c.wear) - c.leadDmg; math.Abs(left-600) > 1e-9 {
 		t.Errorf("hit points left %v", left)
 	}
 	// Overkill destroys the stack and returns the rest.
-	if over := c.hit(750, 0); c.count != 0 || math.Abs(over-50) > 1e-9 {
+	if over := c.hit(650, 0); c.count != 0 || math.Abs(over-50) > 1e-9 {
 		t.Errorf("after overkill: count %d, over %v", c.count, over)
 	}
 }

@@ -291,7 +291,7 @@ JavaScript client, and it runs on Fly.io.
     station there or land troops on it. Your order waits, with a message each turn,
     and goes ahead once the orbit is clear. AIs pick another target instead, and
     don't send settlers to worlds they can see are blockaded.
-  - **Damage and repairs.** In battle, a third of the armor damage a stack takes
+  - **Damage and repairs.** In battle, half of the armor damage a stack takes
     wears down every ship in it; the rest hits the lead ship, and ships are lost as
     each one's remaining armor runs out. Survivors keep their wear, and the lead
     ship its extra damage, into the next battle. The fleet panel shows it per stack,

@@ -28,7 +28,7 @@ const (
 	defenseRange = 6.0
 	// damageSpread is the share of armor damage that wears down every ship
 	// in a stack rather than the lead ship alone.
-	damageSpread = 1.0 / 3
+	damageSpread = 0.5
 )
 
 // ---- Battle recordings for the replay viewer ----
