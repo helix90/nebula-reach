@@ -344,15 +344,16 @@ func (g *Game) SplitFleet(p *Player, fleetID, designID, count int) (*Fleet, erro
 		return nil, errors.New("cannot split off every ship")
 	}
 	before := g.FleetStats(f)
-	// The damaged lead ship stays behind unless the whole stack leaves.
-	damage := 0
+	// Worn ships keep their wear; the damaged lead ship stays behind
+	// unless the whole stack leaves.
+	damage, wear := 0, f.Stacks[idx].Wear
 	if count == f.Stacks[idx].Count {
 		damage = f.Stacks[idx].Damage
 	}
 	f.Stacks[idx].Count -= count
 	f.removeEmptyStacks()
 	nf := g.newFleet(p.ID, fmt.Sprintf("%s #%d", p.Design(designID).Name, g.NextFleetID+1), f.X, f.Y)
-	nf.Stacks = []Stack{{DesignID: designID, Count: count, Damage: damage}}
+	nf.Stacks = []Stack{{DesignID: designID, Count: count, Wear: wear, Damage: damage}}
 	nf.Waypoints = append([]Waypoint(nil), f.Waypoints...)
 	// Share fuel proportionally to capacity; cargo stays if it fits.
 	ns := g.FleetStats(nf)
@@ -406,10 +407,15 @@ func (g *Game) MergeFleets(p *Player, intoID, fromID int) error {
 		found := false
 		for i := range into.Stacks {
 			if into.Stacks[i].DesignID == s.DesignID {
-				into.Stacks[i].Count += s.Count
-				// Damage pools onto one lead ship, which can't be wrecked by it.
+				// Wear averages over the merged stack, keeping the total;
+				// lead-ship damage pools onto one lead ship, which can't be
+				// wrecked by it.
+				in := &into.Stacks[i]
+				worn := in.Wear*in.Count + s.Wear*s.Count
+				in.Count += s.Count
 				if d := p.Design(s.DesignID); d != nil {
-					into.Stacks[i].Damage = min(into.Stacks[i].Damage+s.Damage, max(0, d.Stats().Armor-1))
+					in.Wear = worn / in.Count
+					in.Damage = min(in.Damage+s.Damage+worn%in.Count, max(0, d.Stats().Armor-1-in.Wear))
 				}
 				found = true
 			}

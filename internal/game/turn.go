@@ -1686,7 +1686,7 @@ func (g *Game) repairShips() {
 		checked := false
 		for i := range f.Stacks {
 			st := &f.Stacks[i]
-			if st.Damage <= 0 {
+			if st.TotalDamage() <= 0 {
 				continue
 			}
 			if !checked {
@@ -1696,7 +1696,12 @@ func (g *Game) repairShips() {
 			if rate == 0 || d == nil {
 				continue
 			}
-			st.Damage = max(0, st.Damage-max(1, d.Stats().Armor*rate/100))
+			// Every ship fixes the same amount: its wear, then the lead
+			// ship's extra damage.
+			fix := max(1, d.Stats().Armor*rate/100)
+			w := min(st.Wear, fix)
+			st.Wear -= w
+			st.Damage = max(0, st.Damage-fix+w)
 		}
 	}
 }

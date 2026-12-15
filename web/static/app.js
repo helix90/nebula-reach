@@ -1086,7 +1086,7 @@ class GameUI {
     const st = f.stats;
     const wps = f.waypoints || [];
     h += `<div class="row" style="margin-top:6px"><button class="small" id="f-rename">Rename</button></div>`;
-    h += `<h4>Ships</h4><table class="grid">${f.stacks.map((s) => `<tr><td>${esc(s.name)} <span class="muted">(${esc(s.hull)})</span>${s.damage ? `<div style="font-size:12px" class="bad" title="Battle damage on the lead ship">🔧 ${s.damage}/${s.shipArmor} armor damaged</div>` : ''}</td><td>× ${s.count}</td>
+    h += `<h4>Ships</h4><table class="grid">${f.stacks.map((s) => `<tr><td>${esc(s.name)} <span class="muted">(${esc(s.hull)})</span>${s.damage ? `<div style="font-size:12px" class="bad" title="Battle damage: wear on every ship, plus more on the lead ship">🔧 ${fmt(s.damage)} of ${fmt(s.shipArmor * s.count)} armor damaged${s.wear ? ` · every ship −${s.wear}` : ''}</div>` : ''}</td><td>× ${s.count}</td>
       <td>${f.ships > 1 ? `<button class="small" data-split="${s.designId}" data-max="${s.count}">Split</button>` : ''}</td></tr>`).join('')}</table>`;
     h += `<table class="kv">
       <tr><td>Speed</td><td>warp ${st.idealWarp} efficient, ${st.maxWarp} max</td></tr>

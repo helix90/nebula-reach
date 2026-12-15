@@ -73,9 +73,9 @@ func (g *Game) deployStation(f *Fleet, pl *Planet) bool {
 		g.NextStationID++
 		s := &Station{ID: g.NextStationID, Owner: f.Owner, Name: pl.Name + " " + stationShortName(d.Hull), PlanetID: pl.ID, Built: g.Turn}
 		applyStationDesign(s, d)
-		if st.Count == 1 && st.Damage > 0 {
+		if st.Count == 1 && st.TotalDamage() > 0 {
 			// Damage taken under tow carries over.
-			s.Armor = max(1, s.Armor-st.Damage)
+			s.Armor = max(1, s.Armor-st.TotalDamage())
 		}
 		g.Stations = append(g.Stations, s)
 		f.Stacks[i].Count--

@@ -26,6 +26,9 @@ const (
 	// Planetary batteries have big guns and power plants: they outrange
 	// every ship weapon, so attackers have to close in and take the fire.
 	defenseRange = 6.0
+	// damageSpread is the share of armor damage that wears down every ship
+	// in a stack rather than the lead ship alone.
+	damageSpread = 1.0 / 3
 )
 
 // ---- Battle recordings for the replay viewer ----
@@ -109,7 +112,8 @@ type combatant struct {
 	x, y      float64
 	speed     float64
 	armor     float64 // per ship / per defense
-	leadDmg   float64 // armor damage on the lead unit
+	leadDmg   float64 // armor damage on the lead unit, on top of wear
+	wear      float64 // armor damage on every unit
 	shield    float64 // stack-wide shield pool
 	shieldMax float64
 	regen     float64
@@ -138,16 +142,20 @@ func (c *combatant) hit(dmg, bypass float64) float64 {
 	absorbed := math.Min(c.shield, toShield)
 	c.shield -= absorbed
 	armorDmg := dmg - absorbed
-	total := c.leadDmg + armorDmg
-	kills := int(total / c.armor)
-	if kills >= c.count {
-		over := total - float64(c.count)*c.armor
+	pool := float64(c.count)*(c.armor-c.wear) - c.leadDmg
+	if armorDmg >= pool {
 		c.count = 0
-		c.leadDmg = 0
-		return math.Max(0, over)
+		c.leadDmg, c.wear = 0, 0
+		return armorDmg - pool
 	}
+	// Part of the damage wears down every ship in the stack; the rest falls
+	// on the lead ship, and destroys ships as each one's armor runs out.
+	c.wear += armorDmg * damageSpread / float64(c.count)
+	eff := c.armor - c.wear
+	total := c.leadDmg + armorDmg*(1-damageSpread)
+	kills := min(c.count-1, int(total/eff))
 	c.count -= kills
-	c.leadDmg = total - float64(kills)*c.armor
+	c.leadDmg = total - float64(kills)*eff
 	return 0
 }
 
@@ -214,8 +222,9 @@ func (g *Game) newShipCombatant(f *Fleet, idx int) *combatant {
 	ds := d.Stats()
 	c := &combatant{owner: f.Owner, fleet: f, stack: idx, name: d.Name, hull: HullByID(d.Hull).Name, speed: ds.Speed,
 		armor: float64(max(1, ds.Armor)), count: s.Count, start: s.Count}
-	// Unrepaired damage from earlier battles is still on the lead ship.
-	c.leadDmg = math.Min(float64(s.Damage), c.armor-1)
+	// Unrepaired damage from earlier battles is still there.
+	c.wear = math.Min(float64(s.Wear), c.armor-1)
+	c.leadDmg = math.Min(float64(s.Damage), c.armor-1-c.wear)
 	if ds.Packed {
 		// A packed station under tow can't fire or raise its shields.
 		return c
@@ -566,14 +575,15 @@ func (g *Game) reportBattle(x, y float64, pl *Planet, units []*combatant, rounds
 			if u.count == 0 {
 				g.removeStation(u.station)
 			} else {
-				u.station.Armor = max(1, int(math.Round(float64(u.station.MaxArmor)-u.leadDmg)))
+				u.station.Armor = max(1, int(math.Round(float64(u.station.MaxArmor)-u.wear-u.leadDmg)))
 			}
 		default:
 			st := &u.fleet.Stacks[u.stack]
 			st.Count = u.count
-			st.Damage = 0
+			st.Wear, st.Damage = 0, 0
 			if u.count > 0 {
-				st.Damage = int(math.Round(math.Min(u.leadDmg, u.armor-1)))
+				st.Wear = int(math.Round(math.Min(u.wear, u.armor-1)))
+				st.Damage = int(math.Round(math.Min(u.leadDmg, u.armor-1-float64(st.Wear))))
 			}
 		}
 		if u.fled {
@@ -754,7 +764,7 @@ func survivorDamage(units []*combatant, o int) int {
 	n := 0
 	for _, u := range units {
 		if u.owner == o && u.fleet != nil && u.count > 0 {
-			n += u.fleet.Stacks[u.stack].Damage
+			n += u.fleet.Stacks[u.stack].TotalDamage()
 		}
 	}
 	return n

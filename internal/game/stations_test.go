@@ -230,7 +230,7 @@ func TestShipDamageAndRepair(t *testing.T) {
 	armor := cruiser.Stats().Armor
 	gun := enemy.addDesign("Gun", "corvette", "ion", "siege", "siege", "")
 
-	// A battle leaves damage on the surviving lead ship.
+	// A battle leaves wear on every surviving ship, and more on the lead.
 	f := g.newFleet(p.ID, "Cruisers", 7, 7)
 	f.Stacks = []Stack{{DesignID: cruiser.ID, Count: 2}}
 	foe := g.newFleet(enemy.ID, "Raid", 7, 7)
@@ -239,37 +239,39 @@ func TestShipDamageAndRepair(t *testing.T) {
 	if foe.ShipCount() != 0 || f.ShipCount() != 2 {
 		t.Fatalf("battle went wrong: ours %d, theirs %d", f.ShipCount(), foe.ShipCount())
 	}
-	dmg := f.Stacks[0].Damage
-	if dmg <= 0 || dmg >= armor {
-		t.Fatalf("damage after battle %d (armor %d)", dmg, armor)
+	st := f.Stacks[0]
+	dmg := st.TotalDamage()
+	if st.Wear <= 0 || st.Wear+st.Damage >= armor {
+		t.Fatalf("after battle: wear %d, lead damage %d (armor %d)", st.Wear, st.Damage, armor)
 	}
 	if fs := g.FleetStats(f); fs.Armor != 2*armor-dmg || fs.Damaged != dmg {
 		t.Errorf("fleet armor %d, damaged %d", fs.Armor, fs.Damaged)
 	}
 	// It carries into the next battle.
-	if c := g.newShipCombatant(f, 0); c.leadDmg != float64(dmg) {
-		t.Errorf("next battle starts with %v damage", c.leadDmg)
+	if c := g.newShipCombatant(f, 0); c.wear != float64(st.Wear) || c.leadDmg != float64(st.Damage) {
+		t.Errorf("next battle starts with wear %v, lead %v", c.wear, c.leadDmg)
 	}
 
-	// Splitting off one ship leaves the damaged lead behind; merging pools it.
-	f.Stacks[0].Damage = armor - 10
+	// Splitting off one ship: both keep the wear, the damaged lead stays.
+	// Merging averages the wear and pools the lead damage, capped.
+	f.Stacks[0].Wear, f.Stacks[0].Damage = 40, armor-50
 	nf, err := g.SplitFleet(p, f.ID, cruiser.ID, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if f.Stacks[0].Damage != armor-10 || nf.Stacks[0].Damage != 0 {
-		t.Errorf("split damage %d / %d", f.Stacks[0].Damage, nf.Stacks[0].Damage)
+	if f.Stacks[0].Damage != armor-50 || nf.Stacks[0].Damage != 0 || nf.Stacks[0].Wear != 40 {
+		t.Errorf("split: lead damage %d / %d, wear %d", f.Stacks[0].Damage, nf.Stacks[0].Damage, nf.Stacks[0].Wear)
 	}
-	nf.Stacks[0].Damage = 50
+	nf.Stacks[0].Wear, nf.Stacks[0].Damage = 0, 50
 	if err := g.MergeFleets(p, f.ID, nf.ID); err != nil {
 		t.Fatal(err)
 	}
-	if f.Stacks[0].Damage != armor-1 {
-		t.Errorf("merged damage %d, want capped at %d", f.Stacks[0].Damage, armor-1)
+	if m := f.Stacks[0]; m.Wear != 20 || m.Damage != armor-1-20 {
+		t.Errorf("merged: wear %d, lead damage %d", m.Wear, m.Damage)
 	}
 
 	// No repairs in deep space.
-	f.Stacks[0].Damage = 500
+	f.Stacks[0].Wear, f.Stacks[0].Damage = 0, 500
 	g.repairShips()
 	if f.Stacks[0].Damage != 500 {
 		t.Errorf("repaired in deep space: %d", f.Stacks[0].Damage)
@@ -280,8 +282,14 @@ func TestShipDamageAndRepair(t *testing.T) {
 	if want := 500 - armor*shipyardRepair/100; f.Stacks[0].Damage != max(0, want) {
 		t.Errorf("home repair left %d, want %d", f.Stacks[0].Damage, want)
 	}
+	// Wear is fixed first, on every ship at once.
+	f.Stacks[0].Wear, f.Stacks[0].Damage = 100, 100
+	g.repairShips()
+	if fix := armor * shipyardRepair / 100; f.Stacks[0].Wear != 0 || f.Stacks[0].Damage != 100-(fix-100) {
+		t.Errorf("repair of worn ships: wear %d, lead damage %d", f.Stacks[0].Wear, f.Stacks[0].Damage)
+	}
 	// ...but not with an armed enemy in orbit.
-	f.Stacks[0].Damage = 500
+	f.Stacks[0].Wear, f.Stacks[0].Damage = 0, 500
 	raid := g.newFleet(enemy.ID, "Siege", home.X, home.Y)
 	raid.Stacks = []Stack{{DesignID: gun.ID, Count: 1}}
 	g.repairShips()
@@ -297,7 +305,7 @@ func TestShipDamageAndRepair(t *testing.T) {
 		t.Fatalf("repair rate at the bay %d", g.RepairRate(p.ID, rock))
 	}
 	f.X, f.Y = rock.X, rock.Y
-	f.Stacks[0].Damage = armor - 1
+	f.Stacks[0].Wear, f.Stacks[0].Damage = 0, armor-1
 	g.repairShips()
 	if want := armor - 1 - armor/2; f.Stacks[0].Damage != want {
 		t.Errorf("bay repair left %d, want %d", f.Stacks[0].Damage, want)

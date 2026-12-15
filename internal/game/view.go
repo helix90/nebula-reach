@@ -52,7 +52,8 @@ type StackView struct {
 	Hull     string `json:"hull"`
 	Count    int    `json:"count"`
 	// Own stacks: battle damage on the lead ship, and one ship's armor.
-	Damage    int `json:"damage,omitempty"`
+	Damage    int `json:"damage,omitempty"` // total on the stack
+	Wear      int `json:"wear,omitempty"`   // on every ship
 	ShipArmor int `json:"shipArmor,omitempty"`
 }
 
@@ -353,7 +354,7 @@ func (g *Game) ViewFor(p *Player) GameView {
 				sv.Hull = HullByID(d.Hull).Name
 				if own {
 					sv.DesignID, sv.Name = d.ID, d.Name
-					sv.Damage, sv.ShipArmor = s.Damage, d.Stats().Armor
+					sv.Damage, sv.Wear, sv.ShipArmor = s.TotalDamage(), s.Wear, d.Stats().Armor
 				} else {
 					sv.Name = sv.Hull
 				}

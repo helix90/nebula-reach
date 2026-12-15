@@ -163,10 +163,15 @@ type Design struct {
 type Stack struct {
 	DesignID int `json:"designId"`
 	Count    int `json:"count"`
-	// Damage is armor lost by the stack's lead ship in battle, always less
-	// than one ship's armor. Ships repair at our worlds and repair bays.
+	// Battle damage, repaired at our worlds, docks and repair bays. Wear is
+	// armor every ship in the stack has lost; Damage is the extra on the lead
+	// ship. Together they are always less than one ship's armor.
+	Wear   int `json:"wear,omitempty"`
 	Damage int `json:"damage,omitempty"`
 }
+
+// TotalDamage is all the armor the stack has lost.
+func (s Stack) TotalDamage() int { return s.Wear*s.Count + s.Damage }
 
 type Cargo struct {
 	Minerals  Minerals `json:"minerals"`
@@ -694,8 +699,8 @@ func (g *Game) FleetStats(f *Fleet) FleetStats {
 		fs.Packed = fs.Packed || ds.Packed
 		fs.Tanker = fs.Tanker || ds.Tanker
 		fs.CargoCap += ds.Cargo * s.Count
-		fs.Armor += ds.Armor*s.Count - s.Damage
-		fs.Damaged += s.Damage
+		fs.Armor += ds.Armor*s.Count - s.TotalDamage()
+		fs.Damaged += s.TotalDamage()
 		if !ds.Packed {
 			// Packed stations can't fire or raise shields until deployed.
 			fs.Damage += ds.Damage * s.Count

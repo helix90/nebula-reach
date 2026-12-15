@@ -291,14 +291,17 @@ JavaScript client, and it runs on Fly.io.
     station there or land troops on it. Your order waits, with a message each turn,
     and goes ahead once the orbit is clear. AIs pick another target instead, and
     don't send settlers to worlds they can see are blockaded.
-  - **Damage and repairs.** A stack that survives a battle keeps the damage on its
-    lead ship (always less than one ship's armor); the next battle starts from it.
-    The fleet panel shows it per stack, the battle report totals it, and the Fleets
-    tab marks damaged fleets with 🔧 and can filter for them. Ships repair 20% of a
-    ship's armor a turn at your own worlds and working docks, and 50% or 100% at a
-    station with a Repair Bay or Nanite Drydock. There are no repairs in deep space
-    or while an armed enemy is in orbit. Splitting ships off leaves the damaged lead
-    ship behind; merging adds the damage together, up to one ship's armor.
+  - **Damage and repairs.** In battle, a third of the armor damage a stack takes
+    wears down every ship in it; the rest hits the lead ship, and ships are lost as
+    each one's remaining armor runs out. Survivors keep their wear, and the lead
+    ship its extra damage, into the next battle. The fleet panel shows it per stack,
+    the battle report totals it, and the Fleets tab marks damaged fleets with 🔧 and
+    can filter for them. Each turn, every ship repairs 20% of its armor at your own
+    worlds and working docks, and 50% or 100% at a station with a Repair Bay or
+    Nanite Drydock: wear first, then the lead ship. There are no repairs in deep
+    space or while an armed enemy is in orbit. Split-off ships keep their wear but
+    leave the damaged lead ship behind; merging averages the wear and adds the lead
+    damage together, up to one ship's armor.
 - **Battle replays.** Every battle you take part in can be replayed from the
   **⚔ battles** button in the top bar or the **▶ Replay** button on its report.
   The replay animates movement and fire round by round:
