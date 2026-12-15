@@ -127,6 +127,11 @@ func aiSend(f *Fleet, fs FleetStats, pl *Planet) {
 	f.Waypoints = []Waypoint{{X: pl.X, Y: pl.Y, PlanetID: pl.ID, Warp: fs.IdealWarp}}
 }
 
+// aiRepairAt is the percent of a fleet's armor lost before the AI pulls it
+// back to repair. (A/B tests: 30% was neutral to slightly positive; 15%
+// kept fleets out of fights too long.)
+const aiRepairAt = 30
+
 // aiWarships commands the war fleets: retreat from fights they can't win,
 // defend threatened worlds, regroup at home and strike when strong enough.
 func (g *Game) aiWarships(p *Player, home *Planet, warFleets []*Fleet) {
@@ -152,6 +157,14 @@ func (g *Game) aiWarships(p *Player, home *Planet, warFleets []*Fleet) {
 			continue
 		}
 		pl := g.PlanetAt(f.X, f.Y)
+		// Badly damaged fleets go home to repair, and wait there until
+		// they're back in shape.
+		if fs.Damaged*100 > (fs.Armor+fs.Damaged)*aiRepairAt {
+			if g.RepairRate(p.ID, pl) == 0 {
+				g.aiRetreat(p, f, fs)
+			}
+			continue
+		}
 		// Outgunned where we stand: fall back to the nearest friendly world.
 		if near := g.aiNearStrength(enemies, f.X, f.Y, 40); near.dmg > 0 && (pl == nil || pl.Owner != p.ID) &&
 			mine.power() < near.power()*1.2 {

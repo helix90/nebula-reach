@@ -302,6 +302,8 @@ JavaScript client, and it runs on Fly.io.
     space or while an armed enemy is in orbit. Split-off ships keep their wear but
     leave the damaged lead ship behind; merging averages the wear and adds the lead
     damage together, up to one ship's armor.
+    AI fleets that have lost more than 30% of their armor go home (or to a forward
+    dock) and wait there until repaired before taking on new missions.
 - **Battle replays.** Every battle you take part in can be replayed from the
   **⚔ battles** button in the top bar or the **▶ Replay** button on its report.
   The replay animates movement and fire round by round:

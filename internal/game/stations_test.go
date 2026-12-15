@@ -324,3 +324,29 @@ func TestShipDamageAndRepair(t *testing.T) {
 		t.Errorf("AI dock %+v", d)
 	}
 }
+
+func TestAIRepairsDamagedFleets(t *testing.T) {
+	g, p, _, _ := stationTestGame(t)
+	p.IsAI = true
+	var home *Planet
+	for _, pl := range g.Planets {
+		if pl.Owner == p.ID {
+			home = pl
+		}
+	}
+	d := p.addDesign("Cruiser", "cruiser", "fusion", "fusion", "lance", "lance", "lance", "lance", "steel", "", "")
+	armor := d.Stats().Armor
+	f := g.newFleet(p.ID, "Battered", home.X+20, home.Y)
+	f.Fuel = 10000
+	f.Stacks = []Stack{{DesignID: d.ID, Count: 6, Wear: armor * 2 / 5}}
+	g.aiWarships(p, home, []*Fleet{f})
+	if len(f.Waypoints) != 1 || f.Waypoints[0].PlanetID != home.ID {
+		t.Fatalf("damaged fleet orders %+v, want home", f.Waypoints)
+	}
+	// At home it waits for repairs instead of setting out.
+	f.X, f.Y, f.Waypoints = home.X, home.Y, nil
+	g.aiWarships(p, home, []*Fleet{f})
+	if len(f.Waypoints) != 0 {
+		t.Fatalf("damaged fleet left home: %+v", f.Waypoints)
+	}
+}
