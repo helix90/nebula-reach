@@ -734,7 +734,7 @@ func (g *Game) production() {
 		mined := g.MineOutput(pl)
 		pl.Surface = pl.Surface.Add(mined)
 		for i := range mined {
-			if mined[i] > 0 && pl.Conc[i] > 1 {
+			if mined[i] > 0 && pl.Conc[i] > pl.MinConc() {
 				// Concentration slowly decays as the crust is stripped.
 				if g.Turn%max(1, 100/max(1, mined[i])) == 0 {
 					pl.Conc[i]--
@@ -1458,7 +1458,7 @@ func (g *Game) mining() {
 			loose := min(amt, pl.Surface[i])
 			pl.Surface[i] -= loose
 			pl.Dug[i] += amt - loose
-			for pl.Dug[i] >= wear && pl.Conc[i] > 1 {
+			for pl.Dug[i] >= wear && pl.Conc[i] > pl.MinConc() {
 				pl.Conc[i]--
 				pl.Dug[i] -= wear
 			}
@@ -1607,7 +1607,7 @@ func (g *Game) stationMining() {
 		}
 		for i, amt := range yield {
 			pl.Dug[i] += amt
-			for pl.Dug[i] >= wear && pl.Conc[i] > 1 {
+			for pl.Dug[i] >= wear && pl.Conc[i] > pl.MinConc() {
 				pl.Conc[i]--
 				pl.Dug[i] -= wear
 			}

@@ -492,6 +492,21 @@ func (g *Game) Migrate() bool {
 			}
 		}
 	}
+	if g.Version < 4 && g.Status == StatusActive {
+		// Version 4 gave homeworlds core deposits.
+		for _, pl := range g.Planets {
+			for i := range pl.Conc {
+				if pl.Homeworld && pl.Conc[i] < HomeworldMinConc {
+					pl.Conc[i] = HomeworldMinConc
+				}
+			}
+		}
+		for _, p := range g.Players {
+			if !p.Eliminated {
+				p.Message(fmt.Sprintf("New: homeworld core deposits. Mining can no longer drive a homeworld's mineral concentrations below %d. Research now costs more at higher levels.", HomeworldMinConc))
+			}
+		}
+	}
 	if g.convertStations() {
 		changed = true
 	}
@@ -859,7 +874,19 @@ func (g *Game) MiningYield(f *Fleet, pl *Planet) Minerals {
 }
 
 // CurrentVersion is the save format written by this build.
-const CurrentVersion = 3
+const CurrentVersion = 4
+
+// HomeworldMinConc is the floor under a homeworld's mineral concentrations:
+// its core deposits never run dry, however hard it is mined.
+const HomeworldMinConc = 30
+
+// MinConc is the lowest a planet's mineral concentration can be mined down to.
+func (pl *Planet) MinConc() int {
+	if pl.Homeworld {
+		return HomeworldMinConc
+	}
+	return 1
+}
 
 // Station is a permanent mining station orbiting a planet or asteroid field.
 type Station struct {

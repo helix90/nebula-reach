@@ -870,6 +870,7 @@ class GameUI {
       }
       h += `<h4>Minerals</h4><table class="grid"><tr><th></th><th>Concentration</th><th>Surface</th>${own ? '<th>Mined/turn</th>' : ''}</tr>
         ${catalog.minerals.map((m, i) => `<tr><td>${m}</td><td>${p.conc[i]}</td><td>${fmt(p.surface[i])} kT</td>${own ? `<td>${p.mineRate[i]}</td>` : ''}</tr>`).join('')}</table>`;
+      if (p.homeworld) h += `<p class="muted" style="font-size:12px">Homeworld core deposits: mining never drives concentration below ${HOMEWORLD_MIN_CONC}.</p>`;
       if (p.owner >= 0) {
         h += `<h4>Colony</h4><table class="kv">
           <tr><td>Population</td><td>${fmt(p.pop)}${own ? ` / ${fmt(p.maxPop)}` : ''}</td></tr>
@@ -1928,6 +1929,7 @@ const DETECT_MULT = 2;
 // Stealth rules: the cap, and the points each viewer Electronics level cuts.
 const MAX_STEALTH = 85;
 // Packed stations are towed at this warp.
+const HOMEWORLD_MIN_CONC = 30; // matches game.HomeworldMinConc
 const TOW_WARP = 4;
 // Percent of a ship's armor repaired per turn at our worlds and docks.
 const SHIPYARD_REPAIR = 20;

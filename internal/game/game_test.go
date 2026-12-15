@@ -2202,3 +2202,55 @@ func TestCloakedAmbush(t *testing.T) {
 		t.Fatalf("unseen: %v", u)
 	}
 }
+
+func TestResearchCostCurve(t *testing.T) {
+	if ResearchCost(0) != 60 || UnlockCost(0) != 90 {
+		t.Fatalf("level 0 costs %d / %d", ResearchCost(0), UnlockCost(0))
+	}
+	total := 0
+	for l := 0; l < 10; l++ {
+		if ResearchCost(l+1) <= ResearchCost(l) {
+			t.Fatalf("cost not rising at level %d", l)
+		}
+		total += ResearchCost(l)
+	}
+	// Level 10 in one field should cost well over the old 15,400.
+	if total < 40000 {
+		t.Fatalf("level 10 costs only %d in total", total)
+	}
+}
+
+func TestHomeworldCoreDeposits(t *testing.T) {
+	g := newTestGame(t, 1, 0, "small")
+	var hw *Planet
+	for _, pl := range g.Planets {
+		if pl.Homeworld && pl.Owner == 0 {
+			hw = pl
+		}
+	}
+	hw.Pop, hw.Mines = 1_000_000, 1000
+	hw.Queue = nil
+	for range 120 {
+		g.GenerateTurn()
+	}
+	for i, c := range hw.Conc {
+		if c != HomeworldMinConc {
+			t.Fatalf("mineral %d at concentration %d after heavy mining", i, c)
+		}
+	}
+	if out := g.MineOutput(hw); out[0] < 500 {
+		t.Fatalf("exhausted homeworld only mines %v", out)
+	}
+
+	// Old saves are lifted to the floor; other worlds still mine down to 1.
+	hw.Conc = Minerals{3, 1, 40}
+	g.Version = 3
+	g.Migrate()
+	if hw.Conc != (Minerals{30, 30, 40}) {
+		t.Fatalf("migration left %v", hw.Conc)
+	}
+	other := &Planet{}
+	if other.MinConc() != 1 {
+		t.Fatal("ordinary worlds should mine down to 1")
+	}
+}

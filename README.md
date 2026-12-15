@@ -29,8 +29,14 @@ JavaScript client, and it runs on Fly.io.
 - **Planets.** Colonists work factories (resources) and mines (three minerals:
   Ferrite, Silicor, Xenite). Each planet has a production queue: mines, factories,
   defenses, terraforming and ships. "Auto" items keep building up to the useful limit.
+  Mines wear a planet's mineral concentrations down over time, but a homeworld has
+  core deposits: its concentrations never fall below 30, so home mining slows but
+  never stops.
 - **Branching tech tree.** Six fields (Energy, Weapons, Propulsion, Construction,
-  Electronics, Biotech) raise levels that open new parts. Parts below a fork must be
+  Electronics, Biotech) raise levels that open new parts. A level costs 60 × (level+1)^2.5
+  research (level 1 costs 60, level 10 costs about 19,000), so a strong empire putting
+  a quarter of its output into research averages about level 6 by turn 100 and level 10
+  by turn 200. Branch projects cost 1.5 times a level. Parts below a fork must be
   developed as a research **project**, so you choose a path. The Research tab lists
   everything you can research right now under **Ready to research**, with a cost,
   a rough turn count and a ⌕ button that finds it in the tree. The tree has a
@@ -155,7 +161,7 @@ JavaScript client, and it runs on Fly.io.
   - When the hold is full, the fleet hauls the load to your nearest world, unloads it,
     and flies back to carry on. New orders end the run.
   - Mining wears down a body's concentration, and asteroids wear out four times as
-    fast as planets.
+    fast as planets. Homeworlds never drop below 30.
   - The AI builds miners and works the richest sites within its reach.
   - Games started before asteroid fields existed get them automatically the next
     time the server loads them. Players also get the Miner design and a notice.

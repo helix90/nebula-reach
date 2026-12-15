@@ -1,5 +1,7 @@
 package game
 
+import "math"
+
 // Static rules data: minerals, research fields, hulls, components and races.
 
 const NumMinerals = 3
@@ -46,15 +48,18 @@ var FieldNames = [NumFields]string{"Energy", "Weapons", "Propulsion", "Construct
 
 const MaxTechLevel = 20
 
-// UnlockCost is the research needed to develop a branch component.
-func UnlockCost(level int) int {
-	return 60 * (level + 1) * (level + 1)
+// techCost grows with the 2.5th power of the level, rounded to tens: steep
+// enough that a growing economy still takes about 200 turns to reach level 10
+// everywhere.
+func techCost(base float64, level int) int {
+	return int(math.Round(base*math.Pow(float64(level+1), 2.5)/10)) * 10
 }
 
+// UnlockCost is the research needed to develop a branch component.
+func UnlockCost(level int) int { return techCost(90, level) }
+
 // ResearchCost is the number of resources needed to go from level to level+1.
-func ResearchCost(level int) int {
-	return 40 * (level + 1) * (level + 1)
-}
+func ResearchCost(level int) int { return techCost(60, level) }
 
 // Environment axes.
 const (
