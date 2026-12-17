@@ -218,6 +218,9 @@ func (g *Game) DeleteDesign(p *Player, id int) error {
 				return errors.New("design is in use by a fleet")
 			}
 		}
+		if f.Refit != nil && f.Refit.To == id {
+			return errors.New("a fleet is being refitted to this design")
+		}
 	}
 	for _, pl := range g.Planets {
 		if pl.Owner != p.ID {
@@ -255,6 +258,9 @@ func (g *Game) ownFleet(p *Player, id int) (*Fleet, error) {
 func (g *Game) SetWaypoints(p *Player, fleetID int, wps []Waypoint) error {
 	f, err := g.ownFleet(p, fleetID)
 	if err != nil {
+		return err
+	}
+	if err := refitBusy(f); err != nil && len(wps) > 0 {
 		return err
 	}
 	if len(wps) > 20 {
@@ -331,6 +337,9 @@ func (g *Game) SplitFleet(p *Player, fleetID, designID, count int) (*Fleet, erro
 	if err != nil {
 		return nil, err
 	}
+	if err := refitBusy(f); err != nil {
+		return nil, err
+	}
 	idx := -1
 	for i, s := range f.Stacks {
 		if s.DesignID == designID {
@@ -399,6 +408,12 @@ func (g *Game) MergeFleets(p *Player, intoID, fromID int) error {
 	}
 	if into == from {
 		return errors.New("cannot merge a fleet with itself")
+	}
+	if err := refitBusy(into); err != nil {
+		return err
+	}
+	if err := refitBusy(from); err != nil {
+		return err
 	}
 	if dist(into.X, into.Y, from.X, from.Y) > 0.01 {
 		return errors.New("fleets must be at the same location")
@@ -604,6 +619,9 @@ func (g *Game) ScrapValue(f *Fleet) (Minerals, int, error) {
 func (g *Game) ScrapFleet(p *Player, fleetID int) error {
 	f, err := g.ownFleet(p, fleetID)
 	if err != nil {
+		return err
+	}
+	if err := refitBusy(f); err != nil {
 		return err
 	}
 	return g.scrap(f)

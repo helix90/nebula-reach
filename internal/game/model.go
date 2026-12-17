@@ -222,6 +222,8 @@ type Fleet struct {
 	Move [2]float64 `json:"move,omitempty"`
 	// Repeat sends the fleet back round its waypoints once it finishes them.
 	Repeat bool `json:"repeat,omitempty"`
+	// Refit is a refit under way at an orbital dock; the fleet holds still.
+	Refit *FleetRefit `json:"refit,omitempty"`
 }
 
 // ---- Design statistics ----

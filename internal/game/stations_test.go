@@ -463,3 +463,123 @@ func TestAIScrapsObsoleteWarships(t *testing.T) {
 		t.Error("no salvage landed")
 	}
 }
+
+func TestShipRefitsAtDocks(t *testing.T) {
+	g, p, enemy, rock := stationTestGame(t)
+	old := p.addDesign("Gunboat", "cruiser", "fusion", "fusion", "pulse", "pulse", "pulse", "pulse", "steel", "", "")
+	neu := p.addDesign("Gunboat II", "cruiser", "fusion", "fusion", "lance", "lance", "lance", "lance", "steel", "", "")
+	other := p.addDesign("Corvette", "corvette", "ion", "pulse", "pulse", "steel")
+	for _, d := range []*Design{old, neu, other} {
+		if err := g.ValidateDesign(p, d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f := g.newFleet(p.ID, "Line", rock.X, rock.Y)
+	f.Stacks = []Stack{{DesignID: old.ID, Count: 3}, {DesignID: other.ID, Count: 1}}
+
+	// No dock yet.
+	if _, err := g.ShipRefitOptions(f); err == nil {
+		t.Fatal("refit offered without a dock")
+	}
+	dockD := p.addDesign("Yard", "platform", "battery", "", "", "dockmodule", "", "")
+	if err := g.ValidateDesign(p, dockD); err != nil {
+		t.Fatal(err)
+	}
+	dock := placeStation(g, p, dockD, rock)
+	if dock == nil || !dock.Dock {
+		t.Fatal("no dock")
+	}
+	opts, err := g.ShipRefitOptions(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var o *ShipRefitOption
+	for i := range opts {
+		if p.Design(opts[i].From).Hull != p.Design(opts[i].To).Hull {
+			t.Fatalf("refit across hulls offered: %+v", opts[i])
+		}
+		if opts[i].From == old.ID && opts[i].To == neu.ID {
+			o = &opts[i]
+		}
+	}
+	if o == nil {
+		t.Fatal("no refit to the new design")
+	}
+	lance := ComponentByID("lance").Minerals
+	if o.Cost[0] != 3*4*lance[0] || o.OK {
+		t.Fatalf("cost %v (want 4 lances x 3 ships), ok %v with an empty dock", o.Cost, o.OK)
+	}
+	dock.Stock = Minerals{5000, 5000, 5000}
+	if err := g.RefitShips(p, f.ID, old.ID, neu.ID); err != nil {
+		t.Fatal(err)
+	}
+	if dock.Stock[0] != 5000-o.Cost[0] {
+		t.Errorf("dock paid %d, want %d", 5000-dock.Stock[0], o.Cost[0])
+	}
+	// Held in place: no moving, splitting, scrapping or merging.
+	if err := g.SetWaypoints(p, f.ID, []Waypoint{{X: 1, Y: 1, Warp: 5, PlanetID: -1}}); err == nil {
+		t.Error("a refitting fleet took move orders")
+	}
+	if _, err := g.SplitFleet(p, f.ID, other.ID, 1); err == nil {
+		t.Error("a refitting fleet split")
+	}
+	if err := g.DeleteDesign(p, neu.ID); err == nil {
+		t.Error("deleted the design a refit is building")
+	}
+
+	// Paused while an armed enemy holds the orbit.
+	foe := g.newFleet(enemy.ID, "Raid", rock.X, rock.Y)
+	foe.Stacks = []Stack{{DesignID: enemy.designByName("Picket").ID, Count: 1}}
+	g.progressShipRefits()
+	if f.Refit.TurnsLeft != refitTurns {
+		t.Errorf("refit progressed under blockade: %d left", f.Refit.TurnsLeft)
+	}
+	foe.Stacks = nil
+	g.removeDeadFleets()
+
+	f.Stacks[0].Wear = 10
+	for range refitTurns {
+		g.progressShipRefits()
+	}
+	if f.Refit != nil {
+		t.Fatal("refit never finished")
+	}
+	if len(f.Stacks) != 2 || f.Stacks[1].DesignID != neu.ID || f.Stacks[1].Count != 3 || f.Stacks[1].Wear != 10 || f.Stacks[0].DesignID != other.ID {
+		t.Fatalf("stacks after refit: %+v", f.Stacks)
+	}
+
+	// Cancelling refunds.
+	f.Stacks = append(f.Stacks, Stack{DesignID: old.ID, Count: 2})
+	before := dock.Stock
+	if err := g.RefitShips(p, f.ID, old.ID, neu.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.CancelRefit(p, f.ID); err != nil || dock.Stock != before || f.Refit != nil {
+		t.Fatalf("cancel: %v, stock %v vs %v", err, dock.Stock, before)
+	}
+}
+
+func TestAIRefitsAtDocks(t *testing.T) {
+	g, p, _, rock := stationTestGame(t)
+	p.IsAI = true
+	g.aiDesigns(p)
+	cur := p.designByName("AI Warship")
+	old := p.addDesign("AI Warship (old)", cur.Hull, append([]string(nil), cur.Slots...)...)
+	for i, id := range old.Slots {
+		if c := ComponentByID(id); c != nil && c.Kind == KindWeapon {
+			old.Slots[i] = "pulse"
+		}
+	}
+	if err := g.ValidateDesign(p, old); err != nil {
+		t.Fatal(err)
+	}
+	dockD := p.addDesign("Yard", "platform", "battery", "", "", "dockmodule", "", "")
+	dock := placeStation(g, p, dockD, rock)
+	dock.Stock = Minerals{50000, 50000, 50000}
+	f := g.newFleet(p.ID, "Old line", rock.X, rock.Y)
+	f.Stacks = []Stack{{DesignID: old.ID, Count: 2}}
+	g.aiRefits(p)
+	if f.Refit == nil || f.Refit.To != cur.ID {
+		t.Fatalf("AI didn't refit its old warships: %+v", f.Refit)
+	}
+}

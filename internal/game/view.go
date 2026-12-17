@@ -58,28 +58,31 @@ type StackView struct {
 }
 
 type FleetView struct {
-	ID        int         `json:"id"`
-	Owner     int         `json:"owner"`
-	Name      string      `json:"name"`
-	X         float64     `json:"x"`
-	Y         float64     `json:"y"`
-	Stacks    []StackView `json:"stacks"`
-	Ships     int         `json:"ships"`
-	Mass      int         `json:"mass"`
-	Own       bool        `json:"own"`
-	Cargo     *Cargo      `json:"cargo,omitempty"`
-	Fuel      float64     `json:"fuel,omitempty"`
-	Stats     *FleetStats `json:"stats,omitempty"`
-	Waypoints []Waypoint  `json:"waypoints,omitempty"`
-	PlanetID  int         `json:"planetId"`
-	Mining    bool        `json:"mining,omitempty"`
-	MineSite  int         `json:"mineSite,omitempty"`
-	Repeat    bool        `json:"repeat,omitempty"`
-	Repair    int         `json:"repair,omitempty"`    // percent of a ship's armor repaired per turn here
-	Scrap     *Minerals   `json:"scrap,omitempty"`     // what scrapping the fleet here would return
-	ScrapPct  int         `json:"scrapPct,omitempty"`  // as a percent of the ships' mineral cost
-	ScrapNote string      `json:"scrapNote,omitempty"` // why it can't be scrapped here
-	MineYield *Minerals   `json:"mineYield,omitempty"`
+	ID           int               `json:"id"`
+	Owner        int               `json:"owner"`
+	Name         string            `json:"name"`
+	X            float64           `json:"x"`
+	Y            float64           `json:"y"`
+	Stacks       []StackView       `json:"stacks"`
+	Ships        int               `json:"ships"`
+	Mass         int               `json:"mass"`
+	Own          bool              `json:"own"`
+	Cargo        *Cargo            `json:"cargo,omitempty"`
+	Fuel         float64           `json:"fuel,omitempty"`
+	Stats        *FleetStats       `json:"stats,omitempty"`
+	Waypoints    []Waypoint        `json:"waypoints,omitempty"`
+	PlanetID     int               `json:"planetId"`
+	Mining       bool              `json:"mining,omitempty"`
+	MineSite     int               `json:"mineSite,omitempty"`
+	Repeat       bool              `json:"repeat,omitempty"`
+	Repair       int               `json:"repair,omitempty"`       // percent of a ship's armor repaired per turn here
+	Scrap        *Minerals         `json:"scrap,omitempty"`        // what scrapping the fleet here would return
+	ScrapPct     int               `json:"scrapPct,omitempty"`     // as a percent of the ships' mineral cost
+	ScrapNote    string            `json:"scrapNote,omitempty"`    // why it can't be scrapped here
+	Refit        *FleetRefit       `json:"refit,omitempty"`        // refit under way
+	RefitOptions []ShipRefitOption `json:"refitOptions,omitempty"` // refits open here
+	RefitNote    string            `json:"refitNote,omitempty"`    // why none are
+	MineYield    *Minerals         `json:"mineYield,omitempty"`
 	// Move is last turn's movement (x, y): heading and speed, never the
 	// destination.
 	Move *[2]float64 `json:"move,omitempty"`
@@ -375,9 +378,16 @@ func (g *Game) ViewFor(p *Player) GameView {
 			if fs.Damaged > 0 {
 				fv.Repair = g.RepairRate(f.Owner, g.PlanetAt(f.X, f.Y))
 			}
-			if val, pct, err := g.ScrapValue(f); err == nil {
+			fv.Refit = f.Refit
+			if opts, err := g.ShipRefitOptions(f); err == nil {
+				fv.RefitOptions = opts
+			} else if f.Refit == nil {
+				fv.RefitNote = err.Error()
+			}
+			// A fleet busy refitting can't be scrapped until the refit ends.
+			if val, pct, err := g.ScrapValue(f); f.Refit == nil && err == nil {
 				fv.Scrap, fv.ScrapPct = &val, pct
-			} else {
+			} else if f.Refit == nil {
 				fv.ScrapNote = err.Error()
 			}
 			if f.Mining {

@@ -10,6 +10,7 @@ import (
 func (g *Game) runAI(p *Player) {
 	g.aiResearch(p)
 	g.aiDesigns(p)
+	g.aiRefits(p)
 	g.aiScrap(p)
 	g.aiProduction(p)
 	g.aiFleets(p)
@@ -277,6 +278,9 @@ func (g *Game) designInUse(p *Player, id int) bool {
 				if s.DesignID == id {
 					return true
 				}
+			}
+			if f.Refit != nil && f.Refit.To == id {
+				return true
 			}
 		}
 	}
@@ -1025,7 +1029,7 @@ func (g *Game) aiScrap(p *Player) {
 		return
 	}
 	for _, f := range append([]*Fleet(nil), g.Fleets...) {
-		if f.Owner != p.ID || len(f.Waypoints) > 0 || f.Mining {
+		if f.Owner != p.ID || len(f.Waypoints) > 0 || f.Mining || f.Refit != nil {
 			continue
 		}
 		pl := g.PlanetAt(f.X, f.Y)
@@ -1050,6 +1054,30 @@ func (g *Game) aiScrap(p *Player) {
 		}
 		if old {
 			_ = g.scrap(f)
+		}
+	}
+}
+
+// aiRefits brings older warships at one of our docks up to the current
+// warship design, when it shares their hull and the dock can pay.
+func (g *Game) aiRefits(p *Player) {
+	cur := p.designByName("AI Warship")
+	if cur == nil {
+		return
+	}
+	for _, f := range g.Fleets {
+		if f.Owner != p.ID || f.Refit != nil || g.refitDock(f) == nil {
+			continue
+		}
+		opts, err := g.ShipRefitOptions(f)
+		if err != nil {
+			continue
+		}
+		for _, o := range opts {
+			if d := p.Design(o.From); o.OK && o.To == cur.ID && d != nil && d.Stats().Damage > 0 {
+				_ = g.startRefit(f, o.From, o.To)
+				break
+			}
 		}
 	}
 }

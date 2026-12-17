@@ -49,6 +49,7 @@ func (g *Game) GenerateTurn() {
 	g.bombPlanets()
 	g.blightPlanets()
 	g.repairStations()
+	g.progressShipRefits()
 	g.arrivalTasks()
 	g.mining()
 	g.production()
@@ -136,7 +137,7 @@ func (g *Game) moveFleetsStep() {
 	// target actually went.
 	var chasers, movers []*Fleet
 	for _, f := range g.Fleets {
-		if len(f.Waypoints) == 0 {
+		if len(f.Waypoints) == 0 || f.Refit != nil {
 			continue
 		}
 		if wp := &f.Waypoints[0]; wp.FleetID != 0 {

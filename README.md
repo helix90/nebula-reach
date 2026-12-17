@@ -98,7 +98,12 @@ JavaScript client, and it runs on Fly.io.
   your worlds: 50% of their mineral cost, or 75% at a station of yours with a dock or repair
   bay (the salvage goes into its storage). Battle damage scraps for less, cargo is unloaded,
   and you can't scrap with armed enemies in orbit. Split off the ships to scrap first. The AI
-  scraps warships its current design far outclasses when it's at peace and short of minerals. Fleets of one empire at the same spot share one map marker with a
+  scraps warships its current design far outclasses when it's at peace and short of minerals.
+  **Refit** (fleet panel) upgrades ships at one of your orbital docks: pick another of your
+  designs on the same hull, pay minerals for the new parts only (from the dock's storage, or
+  the surface of your world it orbits), and the fleet holds position for 3 turns. Work pauses
+  while an armed enemy is in orbit; Cancel refunds the minerals. Split off ships to refit only
+  some of them. The AI refits older warships at its docks to its current design. Fleets of one empire at the same spot share one map marker with a
   count; click it to list them, pick one, or (for your own) merge them all into the largest. Count badges never touch
   each other, and a marker that would cover a planet name is nudged aside, with a thin
   line back to the fleet's real position. Tick **↻ Repeat orders** to send a fleet round its waypoints again

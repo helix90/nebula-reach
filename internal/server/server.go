@@ -135,6 +135,16 @@ func (s *Server) routes() {
 		}
 		return err
 	}))
+	m.HandleFunc("POST /api/games/{id}/fleets/{fid}/refit", s.player(false, func(c *ctx) error {
+		var b struct{ From, To int }
+		if err := c.decode(&b); err != nil {
+			return err
+		}
+		return c.g.RefitShips(c.p, c.intParam("fid"), b.From, b.To)
+	}))
+	m.HandleFunc("DELETE /api/games/{id}/fleets/{fid}/refit", s.player(false, func(c *ctx) error {
+		return c.g.CancelRefit(c.p, c.intParam("fid"))
+	}))
 	m.HandleFunc("POST /api/games/{id}/fleets/{fid}/scrap", s.player(false, func(c *ctx) error {
 		return c.g.ScrapFleet(c.p, c.intParam("fid"))
 	}))

@@ -1088,7 +1088,7 @@ class GameUI {
     const wps = f.waypoints || [];
     h += `<div class="row" style="margin-top:6px"><button class="small" id="f-rename">Rename</button></div>`;
     h += `<h4>Ships</h4><table class="grid">${f.stacks.map((s) => `<tr><td>${esc(s.name)} <span class="muted">(${esc(s.hull)})</span>${s.damage ? `<div style="font-size:12px" class="bad" title="Battle damage: wear on every ship, plus more on the lead ship">🔧 ${fmt(s.damage)} of ${fmt(s.shipArmor * s.count)} armor damaged${s.wear ? ` · every ship −${s.wear}` : ''}</div>` : ''}</td><td>× ${s.count}</td>
-      <td>${f.ships > 1 ? `<button class="small" data-split="${s.designId}" data-max="${s.count}">Split</button>` : ''}</td></tr>`).join('')}</table>`;
+      <td>${f.ships > 1 && !f.refit ? `<button class="small" data-split="${s.designId}" data-max="${s.count}">Split</button>` : ''}</td></tr>`).join('')}</table>`;
     h += `<table class="kv">
       <tr><td>Speed</td><td>warp ${st.idealWarp} efficient, ${st.maxWarp} max</td></tr>
       <tr><td>Fuel</td><td>${st.ramscoop ? '<span class="good">Ramscoop: burns no fuel</span>' : `${fmt(f.fuel)} / ${fmt(st.fuelCap)} mg<div class="bar"><div style="width:${100 * f.fuel / Math.max(1, st.fuelCap)}%"></div></div>
@@ -1154,6 +1154,19 @@ class GameUI {
         <div class="row" style="margin-top:6px"><button id="t-load">Load</button><button id="t-unload">Unload</button>
         <button id="t-fillcol">Fill with colonists</button><button id="t-all">Unload all</button></div>`;
     }
+    // Refits at an orbital dock.
+    const mins = (m) => m.map((x, i) => `${fmt(x)} ${catalog.minerals[i]}`).join(', ');
+    const dname = (id) => (this.design(id) || { name: '?' }).name;
+    if (f.refit) {
+      h += `<h4>Refit</h4><p class="good" style="font-size:12px">🔧 Refitting ${f.refit.count} ${esc(dname(f.refit.from))} to ${esc(dname(f.refit.to))}: ${f.refit.turnsLeft} turn${f.refit.turnsLeft === 1 ? '' : 's'} left. The fleet holds position until it's done; work pauses while an armed enemy is in orbit.</p>
+        <div class="row"><button id="f-refit-cancel">Cancel refit (refund ${mins(f.refit.cost)})</button></div>`;
+    } else if (f.refitOptions) {
+      h += `<h4>Refit at this dock</h4><p class="muted" style="font-size:12px">Swap a stack's parts for another of our designs on the same hull. You pay minerals for the new parts only, at once, and the fleet holds position for ${f.refitOptions[0].turns} turns. To refit only some ships, split them off first.</p>
+        <table class="grid">${f.refitOptions.map((o, k) => `<tr><td>${o.count} ${esc(dname(o.from))} → <b>${esc(o.name)}</b><div class="muted" style="font-size:11px">${o.cost.some((x) => x) ? mins(o.cost) : 'no new parts to pay for'}${o.ok ? '' : ` · <span class="bad">${esc(o.reason)}</span>`}</div></td>
+          <td><button class="small" data-refit="${k}" ${o.ok ? '' : 'disabled'}>Refit</button></td></tr>`).join('')}</table>`;
+    } else if (f.refitNote && !f.refitNote.startsWith('ships can only')) {
+      h += `<p class="muted" style="font-size:12px">Refit: ${esc(f.refitNote)}.</p>`;
+    }
     // Scrapping.
     if (f.scrap) {
       h += `<h4>Scrap</h4><p class="muted" style="font-size:12px">Break up ${f.ships === 1 ? 'this ship' : `all ${f.ships} ships`} for ${f.scrapPct}% of the mineral cost${st.damaged ? ', less battle damage' : ''}: ${f.scrap.map((m, i) => `${fmt(m)} ${catalog.minerals[i]}`).join(', ')}${f.scrapPct < 75 ? ' (75% at a station of ours with a dock or repair bay)' : ''}. Cargo is unloaded. To scrap only some ships, split them off first.</p>
@@ -1209,6 +1222,11 @@ class GameUI {
     }));
     $$('[data-givefuel]', el).forEach((b) => (b.onclick = () => this.act('POST', `/fleets/${f.id}/refuel`, { target: +b.dataset.givefuel }, 'Fuel transferred')));
     $$('[data-takefuel]', el).forEach((b) => (b.onclick = () => this.act('POST', `/fleets/${b.dataset.takefuel}/refuel`, { target: f.id }, 'Fuel transferred')));
+    $$('[data-refit]', el).forEach((b) => (b.onclick = () => {
+      const o = f.refitOptions[+b.dataset.refit];
+      this.act('POST', `/fleets/${f.id}/refit`, { from: o.from, to: o.to }, `Refitting to ${o.name}`);
+    }));
+    if ($('#f-refit-cancel', el)) $('#f-refit-cancel', el).onclick = () => this.act('DELETE', `/fleets/${f.id}/refit`, undefined, 'Refit cancelled');
     if ($('#f-scrap', el)) $('#f-scrap', el).onclick = async () => {
       if (!confirm(`Scrap ${f.name}? This can't be undone.`)) return;
       const pid = f.planetId;
@@ -1352,7 +1370,7 @@ class GameUI {
         // The ship mix, unless the name already says it (e.g. "Picket #12" of Pickets).
         const mix = f.stacks.length === 1 && f.name.startsWith(f.stacks[0].name) ? '' : f.stacks.map((s) => `${s.count} × ${s.name}`).join(', ');
         return `<tr data-fl="${f.id}" class="clickable${this.sel && this.sel.type === 'fleet' && this.sel.id === f.id ? ' sel' : ''}"><td><input type="checkbox" data-pick="${f.id}" ${ui.picked.has(f.id) ? 'checked' : ''}></td>
-          <td><span title="${ROLES[this.fleetRole(f)]}">${icon(this.fleetRole(f))}</span> ${esc(f.name)}${f.stats.stealth ? ` <span title="Stealth ${f.stats.stealth}%">👻</span>` : ''}${f.stats.damaged ? ` <span title="${fmt(f.stats.damaged)} armor of battle damage${f.repair ? `, repairing ${f.repair}% a turn` : ''}">🔧</span>` : ''}${mix ? `<div class="muted" style="font-size:11px">${esc(mix)}</div>` : ''}</td>
+          <td><span title="${ROLES[this.fleetRole(f)]}">${icon(this.fleetRole(f))}</span> ${esc(f.name)}${f.stats.stealth ? ` <span title="Stealth ${f.stats.stealth}%">👻</span>` : ''}${f.refit ? ` <span title="Refitting: ${f.refit.turnsLeft} turn${f.refit.turnsLeft === 1 ? '' : 's'} left">🛠</span>` : ''}${f.stats.damaged ? ` <span title="${fmt(f.stats.damaged)} armor of battle damage${f.repair ? `, repairing ${f.repair}% a turn` : ''}">🔧</span>` : ''}${mix ? `<div class="muted" style="font-size:11px">${esc(mix)}</div>` : ''}</td>
           <td>${f.ships}${f.stats.damage > 0 ? `<div class="muted" style="font-size:11px" title="Damage per round">⚔ ${fmt(f.stats.damage)}</div>` : ''}</td>
           <td style="font-size:12px">${f.planetId >= 0 ? `<a href="#" data-planet="${f.planetId}">${esc(this.planet(f.planetId).name)}</a>` : `<span class="muted">${where(f)}</span>`}</td>
           <td style="font-size:12px">${this.fleetOrders(f).text}</td><td style="font-size:12px">${fuel}</td></tr>`;
