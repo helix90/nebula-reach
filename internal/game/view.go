@@ -179,6 +179,7 @@ type StationView struct {
 	Scan     int       `json:"scan,omitempty"`
 	Stock    *Minerals `json:"stock,omitempty"`
 	Yield    *Minerals `json:"yield,omitempty"`
+	Idle     string    `json:"idle,omitempty"` // why an own station mines nothing
 	Dock     bool      `json:"dock,omitempty"`
 	Hull     string    `json:"hull,omitempty"`
 	Armed    bool      `json:"armed,omitempty"`
@@ -323,6 +324,9 @@ func (g *Game) ViewFor(p *Player) GameView {
 		if own {
 			stock, yield := s.Stock, g.StationYield(s)
 			sv.Mining, sv.Cap, sv.Scan, sv.Stock, sv.Yield = s.Mining, s.Cap, s.Scan, &stock, &yield
+			if yield.Total() == 0 {
+				sv.Idle = g.stationIdleReason(s, pl)
+			}
 			sv.Upgrade, sv.Design = s.Upgrade, s.Design
 			sv.Options, sv.PaysFrom = g.StationOptions(s), g.stationFundsName(s)
 		}

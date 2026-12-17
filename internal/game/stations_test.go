@@ -634,3 +634,26 @@ func TestShipRefitsAtPlanets(t *testing.T) {
 		t.Error("refit carried on at a lost world")
 	}
 }
+
+func TestStationIdleReasons(t *testing.T) {
+	g, p, enemy, rock := stationTestGame(t)
+	st := placeStation(g, p, p.designByName("Mining Outpost"), rock)
+	if st == nil {
+		t.Fatal("no station")
+	}
+	rock.Conc = Minerals{2, 3, 1}
+	if y := g.StationYield(st); y.Total() != 0 {
+		t.Fatalf("expected an idle station at concentration 1-3, got %v", y)
+	}
+	if r := g.stationIdleReason(st, rock); !strings.Contains(r, "worked out") || !strings.Contains(r, "2 / 3 / 1") {
+		t.Errorf("exhausted reason: %q", r)
+	}
+	rock.Owner = enemy.ID
+	if r := g.stationIdleReason(st, rock); !strings.Contains(r, enemy.Name) {
+		t.Errorf("foreign world reason: %q", r)
+	}
+	st.Mining = 0
+	if r := g.stationIdleReason(st, rock); r != "no mining parts" {
+		t.Errorf("no drills reason: %q", r)
+	}
+}

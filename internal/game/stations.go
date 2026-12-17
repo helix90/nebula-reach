@@ -376,3 +376,25 @@ func (g *Game) removeStation(s *Station) {
 	}
 	g.Stations = out
 }
+
+// stationIdleReason says why a station mines nothing.
+func (g *Game) stationIdleReason(s *Station, pl *Planet) string {
+	switch {
+	case s.Mining == 0:
+		return "no mining parts"
+	case pl == nil:
+		return "no planet"
+	case pl.Owner >= 0 && pl.Owner != s.Owner:
+		if o := g.Player(pl.Owner); o != nil {
+			return o.Name + " holds this world"
+		}
+		return "another empire holds this world"
+	}
+	rate := float64(s.Mining)
+	if o := g.Player(s.Owner); o != nil {
+		rate *= o.Race.MineMult
+	}
+	need := int(math.Ceil(100 / rate))
+	return fmt.Sprintf("the deposits are worked out. Concentrations are %d / %d / %d, and this station's drills need at least %d to bring up 1 kT a turn",
+		pl.Conc[0], pl.Conc[1], pl.Conc[2], need)
+}

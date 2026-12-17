@@ -899,7 +899,7 @@ class GameUI {
       }
       if (station.own && (station.mining || !station.dock)) {
         const active = station.yield.some((x) => x > 0);
-        h += `<tr><td>Output</td><td>${active ? `+${station.yield.map((m, i) => `${m} ${catalog.minerals[i]}`).join(', ')} per turn` : '<span class="bad">Idle: another empire holds this world, or it is exhausted</span>'}
+        h += `<tr><td>Output</td><td>${active ? `+${station.yield.map((m, i) => `${m} ${catalog.minerals[i]}`).join(', ')} per turn` : !station.mining ? '<span class="muted">No mining parts</span>' : `<span class="bad">Idle: ${esc(station.idle || 'nothing to mine')}</span>`}
           <div class="muted" style="font-size:12px">${station.mining} kT per mineral per turn at 100% · scanner ${station.scan} ly${station.mining ? '' : ' · fit Drill Rigs or mining parts with a refit to start mining'}</div></td></tr>
           ${own ? '<tr><td>Delivery</td><td>Straight onto the planet\'s surface</td></tr>'
             : `<tr><td>Storage</td><td>${station.stock.map((m, i) => `${m} ${catalog.minerals[i]}`).join(', ')} — ${station.stock.reduce((a, b) => a + b, 0)}/${station.cap} kT
