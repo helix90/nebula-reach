@@ -75,7 +75,10 @@ type FleetView struct {
 	Mining    bool        `json:"mining,omitempty"`
 	MineSite  int         `json:"mineSite,omitempty"`
 	Repeat    bool        `json:"repeat,omitempty"`
-	Repair    int         `json:"repair,omitempty"` // percent of a ship's armor repaired per turn here
+	Repair    int         `json:"repair,omitempty"`    // percent of a ship's armor repaired per turn here
+	Scrap     *Minerals   `json:"scrap,omitempty"`     // what scrapping the fleet here would return
+	ScrapPct  int         `json:"scrapPct,omitempty"`  // as a percent of the ships' mineral cost
+	ScrapNote string      `json:"scrapNote,omitempty"` // why it can't be scrapped here
 	MineYield *Minerals   `json:"mineYield,omitempty"`
 	// Move is last turn's movement (x, y): heading and speed, never the
 	// destination.
@@ -371,6 +374,11 @@ func (g *Game) ViewFor(p *Player) GameView {
 			fv.Repeat = f.Repeat
 			if fs.Damaged > 0 {
 				fv.Repair = g.RepairRate(f.Owner, g.PlanetAt(f.X, f.Y))
+			}
+			if val, pct, err := g.ScrapValue(f); err == nil {
+				fv.Scrap, fv.ScrapPct = &val, pct
+			} else {
+				fv.ScrapNote = err.Error()
 			}
 			if f.Mining {
 				fv.Mining, fv.MineSite = true, f.MineSite

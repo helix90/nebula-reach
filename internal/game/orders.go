@@ -551,3 +551,94 @@ func (g *Game) UpgradeStation(p *Player, stationID int, kind string) error {
 	}
 	return errors.New("no such refit: pick one of our station designs with a different layout")
 }
+
+// Scrapping returns part of a ship's mineral cost: half at our own worlds,
+// three quarters at a station of ours with a dock or repair bay. Battle
+// damage scraps for less.
+const (
+	scrapPct     = 50
+	scrapDockPct = 75
+)
+
+// ScrapValue is what scrapping fleet f where it is now would return, and
+// the percent of the ships' mineral cost that is.
+func (g *Game) ScrapValue(f *Fleet) (Minerals, int, error) {
+	var out Minerals
+	owner := g.Player(f.Owner)
+	pl := g.PlanetAt(f.X, f.Y)
+	if owner == nil || pl == nil {
+		return out, 0, errors.New("ships can only be scrapped in orbit of our worlds or stations")
+	}
+	st := g.StationAt(pl.ID)
+	ownSt := st != nil && st.Owner == f.Owner && (pl.Owner < 0 || pl.Owner == f.Owner)
+	if pl.Owner != f.Owner && !ownSt {
+		return out, 0, errors.New("ships can only be scrapped in orbit of our worlds or stations")
+	}
+	if g.hostileAt(f.Owner, pl.X, pl.Y) {
+		return out, 0, errors.New("can't scrap ships with armed enemies in orbit")
+	}
+	if pl.Owner != f.Owner && f.Cargo.Colonists > 0 {
+		return out, 0, errors.New("land the colonists at one of our worlds first")
+	}
+	pct := scrapPct
+	if ownSt && (st.Dock || (st.Design != nil && st.Design.Stats().Repair > 0)) {
+		pct = scrapDockPct
+	}
+	for _, s := range f.Stacks {
+		d := owner.Design(s.DesignID)
+		if d == nil || s.Count <= 0 {
+			continue
+		}
+		ds := d.Stats()
+		hp := max(1, ds.Armor*s.Count)
+		healthy := max(0, hp-s.TotalDamage())
+		for i := range out {
+			out[i] += ds.Cost.Minerals[i] * s.Count * pct * healthy / (100 * hp)
+		}
+	}
+	return out, pct, nil
+}
+
+// ScrapFleet breaks up a fleet in orbit, landing the salvage and its cargo
+// on our world there, or in our station's storage.
+func (g *Game) ScrapFleet(p *Player, fleetID int) error {
+	f, err := g.ownFleet(p, fleetID)
+	if err != nil {
+		return err
+	}
+	return g.scrap(f)
+}
+
+func (g *Game) scrap(f *Fleet) error {
+	val, _, err := g.ScrapValue(f)
+	if err != nil {
+		return err
+	}
+	p := g.Player(f.Owner)
+	pl := g.PlanetAt(f.X, f.Y)
+	got := val.Add(f.Cargo.Minerals)
+	lost := 0
+	if pl.Owner == f.Owner {
+		pl.Surface = pl.Surface.Add(got)
+		pl.Pop += f.Cargo.Colonists * 100
+	} else {
+		st := g.StationAt(pl.ID)
+		space := max(0, st.Cap-st.Stock.Total())
+		if t := got.Total(); t > space {
+			for i := range got {
+				got[i] = got[i] * space / t
+			}
+			lost = t - got.Total()
+		}
+		st.Stock = st.Stock.Add(got)
+	}
+	msg := fmt.Sprintf("%s was scrapped at %s: %d %s, %d %s and %d %s salvaged.", f.Name, pl.Name,
+		val[0], MineralNames[0], val[1], MineralNames[1], val[2], MineralNames[2])
+	if lost > 0 {
+		msg += fmt.Sprintf(" The station's storage is full: %d kT were lost.", lost)
+	}
+	p.Message(msg)
+	f.Stacks = nil
+	g.removeDeadFleets()
+	return nil
+}

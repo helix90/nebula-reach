@@ -350,3 +350,116 @@ func TestAIRepairsDamagedFleets(t *testing.T) {
 		t.Fatalf("damaged fleet left home: %+v", f.Waypoints)
 	}
 }
+
+func TestScrapShips(t *testing.T) {
+	g, p, enemy, rock := stationTestGame(t)
+	var home *Planet
+	for _, pl := range g.Planets {
+		if pl.Owner == p.ID {
+			home = pl
+		}
+	}
+	picket := p.designByName("Picket")
+	cost := picket.Stats().Cost.Minerals
+
+	// Half the minerals back at our own world, plus the cargo.
+	f := g.newFleet(p.ID, "Old guard", home.X, home.Y)
+	f.Stacks = []Stack{{DesignID: picket.ID, Count: 4}}
+	f.Cargo.Minerals = Minerals{5, 0, 0}
+	before := home.Surface
+	if err := g.ScrapFleet(p, f.ID); err != nil {
+		t.Fatal(err)
+	}
+	if g.Fleet(f.ID) != nil {
+		t.Fatal("scrapped fleet still exists")
+	}
+	if got := home.Surface[0] - before[0]; got != cost[0]*4/2+5 {
+		t.Errorf("salvaged %d ferrite, want %d", got, cost[0]*4/2+5)
+	}
+
+	// Battle damage scraps for less.
+	f = g.newFleet(p.ID, "Wrecks", home.X, home.Y)
+	armor := picket.Stats().Armor
+	f.Stacks = []Stack{{DesignID: picket.ID, Count: 2, Wear: armor / 2}}
+	if v, pct, _ := g.ScrapValue(f); pct != 50 || v[0] != cost[0]*2*50*(armor-armor/2)/(100*armor) {
+		t.Errorf("damaged ships scrap for %v at %d%%", v, pct)
+	}
+
+	// Not in deep space, not at someone else's world, not under fire.
+	f.X, f.Y = rock.X+3, rock.Y+3
+	if err := g.ScrapFleet(p, f.ID); err == nil {
+		t.Error("scrapped in deep space")
+	}
+	f.X, f.Y = home.X, home.Y
+	foe := g.newFleet(enemy.ID, "Raid", home.X, home.Y)
+	foe.Stacks = []Stack{{DesignID: enemy.designByName("Picket").ID, Count: 1}}
+	if err := g.ScrapFleet(p, f.ID); err == nil {
+		t.Error("scrapped with an armed enemy in orbit")
+	}
+	foe.Stacks = nil
+	g.removeDeadFleets()
+
+	// Three quarters at our station with a repair bay, into its storage.
+	bay := p.addDesign("Bay", "platform", "battery", "", "", "repairbay", "", "")
+	if err := g.ValidateDesign(p, bay); err != nil {
+		t.Fatal(err)
+	}
+	st := placeStation(g, p, bay, rock)
+	if st == nil {
+		t.Fatal("no station")
+	}
+	f = g.newFleet(p.ID, "Old guard 2", rock.X, rock.Y)
+	f.Stacks = []Stack{{DesignID: picket.ID, Count: 4}}
+	if _, pct, err := g.ScrapValue(f); err != nil || pct != 75 {
+		t.Fatalf("at a repair bay: %d%%, %v", pct, err)
+	}
+	stock := st.Stock.Total()
+	if err := g.ScrapFleet(p, f.ID); err != nil {
+		t.Fatal(err)
+	}
+	if st.Stock.Total() <= stock {
+		t.Error("salvage didn't reach the station's storage")
+	}
+}
+
+func TestAIScrapsObsoleteWarships(t *testing.T) {
+	g := newTestGame(t, 0, 2, "small")
+	p := g.Players[0]
+	for i := range p.Tech {
+		p.Tech[i] = 12
+	}
+	for _, c := range Components {
+		p.Unlocked[c.ID] = true
+	}
+	g.aiDesigns(p)
+	var home *Planet
+	for _, pl := range g.Planets {
+		if pl.Owner == p.ID && pl.Homeworld {
+			home = pl
+		}
+	}
+	g.Fleets = nil
+	old := g.newFleet(p.ID, "Pickets", home.X, home.Y)
+	old.Stacks = []Stack{{DesignID: p.designByName("Picket").ID, Count: 3}}
+	modern := g.newFleet(p.ID, "Line", home.X, home.Y)
+	modern.Stacks = []Stack{{DesignID: p.designByName("AI Warship").ID, Count: 1}}
+
+	// Plenty of minerals at home: keep them.
+	home.Surface = Minerals{100000, 100000, 100000}
+	g.aiScrap(p)
+	if g.Fleet(old.ID) == nil {
+		t.Fatal("scrapped old ships with minerals to spare")
+	}
+	// Short of minerals: the outclassed ships go, the modern one stays.
+	home.Surface = Minerals{}
+	g.aiScrap(p)
+	if g.Fleet(old.ID) != nil {
+		t.Error("kept obsolete pickets while short of minerals")
+	}
+	if g.Fleet(modern.ID) == nil {
+		t.Error("scrapped a current warship")
+	}
+	if home.Surface.Total() == 0 {
+		t.Error("no salvage landed")
+	}
+}

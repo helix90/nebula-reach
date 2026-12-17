@@ -10,6 +10,7 @@ import (
 func (g *Game) runAI(p *Player) {
 	g.aiResearch(p)
 	g.aiDesigns(p)
+	g.aiScrap(p)
 	g.aiProduction(p)
 	g.aiFleets(p)
 	g.aiTankers(p)
@@ -1002,6 +1003,53 @@ func (g *Game) aiDockQueues(p *Player) {
 		}
 		if s.Stock.Covers(cost.Minerals) {
 			s.Queue = []QueueItem{{Kind: ItemShip, DesignID: warship.ID, Count: 1}}
+		}
+	}
+}
+
+// aiScrapBelow is how outclassed (in damage × hit points per ship) an old
+// warship must be before the AI scraps it.
+const aiScrapBelow = 0.2
+
+// aiScrap breaks up idle warships at home that the current warship design
+// far outclasses, when the world they orbit is short of the minerals to
+// build new ones. It never scraps while the empire is under threat.
+func (g *Game) aiScrap(p *Player) {
+	cur := p.designByName("AI Warship")
+	if cur == nil || len(g.aiThreats(p, g.aiVisibleEnemies(p))) > 0 {
+		return
+	}
+	cs := cur.Stats()
+	best := float64(cs.Damage) * float64(cs.Armor+cs.Shield)
+	if best <= 0 {
+		return
+	}
+	for _, f := range append([]*Fleet(nil), g.Fleets...) {
+		if f.Owner != p.ID || len(f.Waypoints) > 0 || f.Mining {
+			continue
+		}
+		pl := g.PlanetAt(f.X, f.Y)
+		if pl == nil || pl.Owner != p.ID {
+			continue
+		}
+		short := false
+		for i, m := range cs.Cost.Minerals {
+			short = short || pl.Surface[i] < 2*m
+		}
+		old := short
+		for _, s := range f.Stacks {
+			d := p.Design(s.DesignID)
+			if d == nil {
+				old = false
+				break
+			}
+			ds := d.Stats()
+			if ds.Damage == 0 || ds.Packed || float64(ds.Damage)*float64(ds.Armor+ds.Shield) > best*aiScrapBelow {
+				old = false
+			}
+		}
+		if old {
+			_ = g.scrap(f)
 		}
 	}
 }

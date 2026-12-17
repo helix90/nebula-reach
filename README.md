@@ -93,7 +93,12 @@ JavaScript client, and it runs on Fly.io.
   fuel rating, rising steeply above it.
 - **Fleets.** Waypoints with per-leg warp speed (distance per turn = warp²) and tasks
   (colonize, unload/invade, load minerals or colonists, mine/collect, build station). Fleets can split, merge and
-  transfer cargo. Fleets of one empire at the same spot share one map marker with a
+  transfer cargo.
+  **Scrap fleet** (fleet panel) breaks up outdated ships for minerals while they orbit one of
+  your worlds: 50% of their mineral cost, or 75% at a station of yours with a dock or repair
+  bay (the salvage goes into its storage). Battle damage scraps for less, cargo is unloaded,
+  and you can't scrap with armed enemies in orbit. Split off the ships to scrap first. The AI
+  scraps warships its current design far outclasses when it's at peace and short of minerals. Fleets of one empire at the same spot share one map marker with a
   count; click it to list them, pick one, or (for your own) merge them all into the largest. Count badges never touch
   each other, and a marker that would cover a planet name is nudged aside, with a thin
   line back to the fleet's real position. Tick **↻ Repeat orders** to send a fleet round its waypoints again

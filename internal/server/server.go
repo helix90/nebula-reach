@@ -135,6 +135,9 @@ func (s *Server) routes() {
 		}
 		return err
 	}))
+	m.HandleFunc("POST /api/games/{id}/fleets/{fid}/scrap", s.player(false, func(c *ctx) error {
+		return c.g.ScrapFleet(c.p, c.intParam("fid"))
+	}))
 	m.HandleFunc("POST /api/games/{id}/fleets/{fid}/merge", s.player(false, func(c *ctx) error {
 		var b struct{ FromID int }
 		if err := c.decode(&b); err != nil {

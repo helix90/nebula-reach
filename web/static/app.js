@@ -1154,6 +1154,13 @@ class GameUI {
         <div class="row" style="margin-top:6px"><button id="t-load">Load</button><button id="t-unload">Unload</button>
         <button id="t-fillcol">Fill with colonists</button><button id="t-all">Unload all</button></div>`;
     }
+    // Scrapping.
+    if (f.scrap) {
+      h += `<h4>Scrap</h4><p class="muted" style="font-size:12px">Break up ${f.ships === 1 ? 'this ship' : `all ${f.ships} ships`} for ${f.scrapPct}% of the mineral cost${st.damaged ? ', less battle damage' : ''}: ${f.scrap.map((m, i) => `${fmt(m)} ${catalog.minerals[i]}`).join(', ')}${f.scrapPct < 75 ? ' (75% at a station of ours with a dock or repair bay)' : ''}. Cargo is unloaded. To scrap only some ships, split them off first.</p>
+        <div class="row"><button id="f-scrap" class="danger">Scrap fleet</button></div>`;
+    } else if (f.scrapNote && f.planetId >= 0) {
+      h += `<p class="muted" style="font-size:12px">Scrap: ${esc(f.scrapNote)}.</p>`;
+    }
     // Merge.
     const others = v.fleets.filter((o) => o.own && o.id !== f.id && Math.hypot(o.x - f.x, o.y - f.y) < 0.01);
     if (others.length) {
@@ -1202,6 +1209,13 @@ class GameUI {
     }));
     $$('[data-givefuel]', el).forEach((b) => (b.onclick = () => this.act('POST', `/fleets/${f.id}/refuel`, { target: +b.dataset.givefuel }, 'Fuel transferred')));
     $$('[data-takefuel]', el).forEach((b) => (b.onclick = () => this.act('POST', `/fleets/${b.dataset.takefuel}/refuel`, { target: f.id }, 'Fuel transferred')));
+    if ($('#f-scrap', el)) $('#f-scrap', el).onclick = async () => {
+      if (!confirm(`Scrap ${f.name}? This can't be undone.`)) return;
+      const pid = f.planetId;
+      if (await this.act('POST', `/fleets/${f.id}/scrap`, {}, 'Fleet scrapped')) {
+        this.sel = { type: 'planet', id: pid }; this.renderPanel(); this.draw();
+      }
+    };
     $$('[data-merge]', el).forEach((b) => (b.onclick = () => this.act('POST', `/fleets/${f.id}/merge`, { fromId: +b.dataset.merge })));
     $$('[data-select]', el).forEach((b) => (b.onclick = () => { this.sel = { type: 'fleet', id: +b.dataset.select }; this.renderPanel(); this.draw(); }));
     if ($('#t-load', el)) {
