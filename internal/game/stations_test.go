@@ -583,3 +583,54 @@ func TestAIRefitsAtDocks(t *testing.T) {
 		t.Fatalf("AI didn't refit its old warships: %+v", f.Refit)
 	}
 }
+
+func TestShipRefitsAtPlanets(t *testing.T) {
+	g, p, enemy, _ := stationTestGame(t)
+	var home *Planet
+	for _, pl := range g.Planets {
+		if pl.Owner == p.ID {
+			home = pl
+		}
+	}
+	old := p.addDesign("Gunboat", "cruiser", "fusion", "fusion", "pulse", "pulse", "pulse", "pulse", "steel", "", "")
+	neu := p.addDesign("Gunboat II", "cruiser", "fusion", "fusion", "lance", "lance", "lance", "lance", "steel", "", "")
+	f := g.newFleet(p.ID, "Line", home.X, home.Y)
+	f.Stacks = []Stack{{DesignID: old.ID, Count: 2}}
+	home.Surface = Minerals{5000, 5000, 5000}
+	opts, err := g.ShipRefitOptions(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cost Minerals
+	for _, o := range opts {
+		if o.To == neu.ID {
+			cost = o.Cost
+		}
+	}
+	if err := g.RefitShips(p, f.ID, old.ID, neu.ID); err != nil {
+		t.Fatal(err)
+	}
+	if home.Surface != (Minerals{5000, 5000, 5000}).Sub(cost) {
+		t.Errorf("world paid %v, want %v", Minerals{5000, 5000, 5000}.Sub(home.Surface), cost)
+	}
+	for range refitTurns {
+		g.progressShipRefits()
+	}
+	if f.Refit != nil || f.Stacks[0].DesignID != neu.ID {
+		t.Fatalf("refit at our world didn't finish: %+v", f.Stacks)
+	}
+
+	// Someone else's world is no yard; losing ours abandons the refit.
+	f.Stacks = append(f.Stacks, Stack{DesignID: old.ID, Count: 1})
+	if err := g.RefitShips(p, f.ID, old.ID, neu.ID); err != nil {
+		t.Fatal(err)
+	}
+	home.Owner = enemy.ID
+	if _, err := g.ShipRefitOptions(&Fleet{Owner: p.ID, X: home.X, Y: home.Y, Stacks: f.Stacks}); err == nil {
+		t.Error("refit offered at an enemy world")
+	}
+	g.progressShipRefits()
+	if f.Refit != nil {
+		t.Error("refit carried on at a lost world")
+	}
+}

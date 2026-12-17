@@ -1161,10 +1161,10 @@ class GameUI {
       h += `<h4>Refit</h4><p class="good" style="font-size:12px">🔧 Refitting ${f.refit.count} ${esc(dname(f.refit.from))} to ${esc(dname(f.refit.to))}: ${f.refit.turnsLeft} turn${f.refit.turnsLeft === 1 ? '' : 's'} left. The fleet holds position until it's done; work pauses while an armed enemy is in orbit.</p>
         <div class="row"><button id="f-refit-cancel">Cancel refit (refund ${mins(f.refit.cost)})</button></div>`;
     } else if (f.refitOptions) {
-      h += `<h4>Refit at this dock</h4><p class="muted" style="font-size:12px">Swap a stack's parts for another of our designs on the same hull. You pay minerals for the new parts only, at once, and the fleet holds position for ${f.refitOptions[0].turns} turns. To refit only some ships, split them off first.</p>
+      h += `<h4>Refit</h4><p class="muted" style="font-size:12px">Swap a stack's parts for another of our designs on the same hull. You pay minerals for the new parts only, at once, and the fleet holds position for ${f.refitOptions[0].turns} turns. To refit only some ships, split them off first.</p>
         <table class="grid">${f.refitOptions.map((o, k) => `<tr><td>${o.count} ${esc(dname(o.from))} → <b>${esc(o.name)}</b><div class="muted" style="font-size:11px">${o.cost.some((x) => x) ? mins(o.cost) : 'no new parts to pay for'}${o.ok ? '' : ` · <span class="bad">${esc(o.reason)}</span>`}</div></td>
           <td><button class="small" data-refit="${k}" ${o.ok ? '' : 'disabled'}>Refit</button></td></tr>`).join('')}</table>`;
-    } else if (f.refitNote && !f.refitNote.startsWith('ships can only')) {
+    } else if (f.refitNote && !f.refitNote.startsWith('ships can only') && f.planetId >= 0) {
       h += `<p class="muted" style="font-size:12px">Refit: ${esc(f.refitNote)}.</p>`;
     }
     // Scrapping.

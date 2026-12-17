@@ -1058,15 +1058,16 @@ func (g *Game) aiScrap(p *Player) {
 	}
 }
 
-// aiRefits brings older warships at one of our docks up to the current
-// warship design, when it shares their hull and the dock can pay.
+// aiRefits brings idle older warships at our worlds and docks up to the
+// current warship design, when it shares their hull and the yard can pay.
+// It doesn't tie up warships this way while the empire is under threat.
 func (g *Game) aiRefits(p *Player) {
 	cur := p.designByName("AI Warship")
-	if cur == nil {
+	if cur == nil || len(g.aiThreats(p, g.aiVisibleEnemies(p))) > 0 {
 		return
 	}
 	for _, f := range g.Fleets {
-		if f.Owner != p.ID || f.Refit != nil || g.refitDock(f) == nil {
+		if f.Owner != p.ID || f.Refit != nil || len(f.Waypoints) > 0 {
 			continue
 		}
 		opts, err := g.ShipRefitOptions(f)

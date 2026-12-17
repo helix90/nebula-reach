@@ -5,12 +5,14 @@ import (
 	"fmt"
 )
 
-// ---- Ship refits at orbital docks ----
+// ---- Ship refits at our worlds and orbital docks ----
 //
-// A fleet at one of our working docks can refit a stack of ships to another
-// of our designs on the same hull. It pays for the new parts in minerals at
-// once, from the dock's storage (or the surface of our world it orbits),
-// and stays put for refitTurns while the yard works.
+// A fleet orbiting one of our worlds, or at one of our working docks, can
+// refit a stack of ships to another of our designs on the same hull. It
+// pays for the new parts in minerals at once, from the world's surface (or
+// the dock's storage at a world that isn't ours), and stays put for
+// refitTurns while the yard works. A refitting fleet can't move, so its
+// site is always the planet it orbits.
 
 // FleetRefit is a refit under way on one of a fleet's stacks.
 type FleetRefit struct {
@@ -19,7 +21,6 @@ type FleetRefit struct {
 	Count     int      `json:"count"`
 	TurnsLeft int      `json:"turnsLeft"`
 	Cost      Minerals `json:"cost"`
-	DockID    int      `json:"dockId"`
 }
 
 // ShipRefitOption is one refit open to a fleet's stack.
@@ -34,13 +35,34 @@ type ShipRefitOption struct {
 	Reason string   `json:"reason,omitempty"`
 }
 
-// refitDock is the working dock of ours a fleet is at, if any.
-func (g *Game) refitDock(f *Fleet) *Station {
+// refitSite is where a fleet can be refitted: one of our worlds, or a
+// world with our working dock. It returns the planet and the name of what
+// pays ("on Cyryx", "in station storage").
+func (g *Game) refitSite(f *Fleet) (*Planet, string, error) {
 	pl := g.PlanetAt(f.X, f.Y)
-	if pl == nil || !g.dockServes(pl, f.Owner) {
-		return nil
+	switch {
+	case pl == nil || (pl.Owner != f.Owner && g.StationAt(pl.ID) == nil):
+		return nil, "", errors.New("ships can only be refitted at our worlds or orbital docks")
+	case g.hostileAt(f.Owner, pl.X, pl.Y):
+		return nil, "", errors.New("can't refit with an armed enemy in orbit")
+	case pl.Owner == f.Owner:
+		return pl, "on " + pl.Name, nil
+	case g.dockServes(pl, f.Owner):
+		return pl, "in station storage", nil
 	}
-	return g.StationAt(pl.ID)
+	return nil, "", errors.New("ships can only be refitted at our worlds or orbital docks")
+}
+
+// refitFunds is what pays for refits at a site: our world's surface, or
+// our dock's storage.
+func (g *Game) refitFunds(pl *Planet, owner int) *Minerals {
+	if pl.Owner == owner {
+		return &pl.Surface
+	}
+	if s := g.StationAt(pl.ID); s != nil && s.Owner == owner {
+		return &s.Stock
+	}
+	return nil
 }
 
 // ShipRefitOptions lists what each of a fleet's stacks can be refitted to
@@ -53,11 +75,11 @@ func (g *Game) ShipRefitOptions(f *Fleet) ([]ShipRefitOption, error) {
 	if f.Refit != nil {
 		return nil, errors.New("already refitting")
 	}
-	dock := g.refitDock(f)
-	if dock == nil {
-		return nil, errors.New("ships can only be refitted at one of our orbital docks, with no armed enemy in orbit")
+	site, paysFrom, err := g.refitSite(f)
+	if err != nil {
+		return nil, err
 	}
-	funds := g.stationFunds(dock)
+	funds := *g.refitFunds(site, f.Owner)
 	var out []ShipRefitOption
 	for _, s := range f.Stacks {
 		from := p.Design(s.DesignID)
@@ -79,7 +101,7 @@ func (g *Game) ShipRefitOptions(f *Fleet) ([]ShipRefitOption, error) {
 			if funds.Covers(cost) {
 				o.OK = true
 			} else {
-				o.Reason = "not enough minerals " + g.stationFundsName(dock)
+				o.Reason = "not enough minerals " + paysFrom
 			}
 			out = append(out, o)
 		}
@@ -111,9 +133,10 @@ func (g *Game) startRefit(f *Fleet, from, to int) error {
 		if !o.OK {
 			return fmt.Errorf("cannot refit to %s: %s", o.Name, o.Reason)
 		}
-		dock := g.refitDock(f)
-		g.payDock(dock, o.Cost, -1)
-		f.Refit = &FleetRefit{From: from, To: to, Count: o.Count, TurnsLeft: o.Turns, Cost: o.Cost, DockID: dock.ID}
+		site, _, _ := g.refitSite(f)
+		funds := g.refitFunds(site, f.Owner)
+		*funds = funds.Sub(o.Cost)
+		f.Refit = &FleetRefit{From: from, To: to, Count: o.Count, TurnsLeft: o.Turns, Cost: o.Cost}
 		f.Waypoints, f.Mining, f.Repeat = nil, false, false
 		return nil
 	}
@@ -129,33 +152,19 @@ func (g *Game) CancelRefit(p *Player, fleetID int) error {
 	if f.Refit == nil {
 		return errors.New("the fleet isn't refitting")
 	}
-	if dock := g.stationByID(f.Refit.DockID); dock != nil {
-		g.payDock(dock, f.Refit.Cost, 1)
-	}
+	g.refund(f, f.Refit.Cost)
 	f.Refit = nil
 	return nil
 }
 
-// payDock adds (sign 1) or takes (sign -1) minerals from what pays for a
-// dock's work.
-func (g *Game) payDock(s *Station, m Minerals, sign int) {
-	if sign < 0 {
-		m = Minerals{}.Sub(m)
-	}
-	if pl := g.Planet(s.PlanetID); pl != nil && pl.Owner == s.Owner {
-		pl.Surface = pl.Surface.Add(m)
-	} else {
-		s.Stock = s.Stock.Add(m)
-	}
-}
-
-func (g *Game) stationByID(id int) *Station {
-	for _, s := range g.Stations {
-		if s.ID == id {
-			return s
+// refund puts minerals back where a fleet's refit was paid from, if that
+// is still ours.
+func (g *Game) refund(f *Fleet, m Minerals) {
+	if pl := g.PlanetAt(f.X, f.Y); pl != nil {
+		if funds := g.refitFunds(pl, f.Owner); funds != nil {
+			*funds = funds.Add(m)
 		}
 	}
-	return nil
 }
 
 // refitBusy is the error for orders a refitting fleet can't take.
@@ -166,8 +175,8 @@ func refitBusy(f *Fleet) error {
 	return nil
 }
 
-// progressShipRefits advances every refit. Work pauses while the dock can't
-// serve (an armed enemy in orbit); it ends if the dock or the ships are lost.
+// progressShipRefits advances every refit. Work pauses while an armed enemy
+// is in orbit; it ends if we lose the site or the ships.
 func (g *Game) progressShipRefits() {
 	for _, f := range g.Fleets {
 		r := f.Refit
@@ -175,13 +184,14 @@ func (g *Game) progressShipRefits() {
 			continue
 		}
 		p := g.Player(f.Owner)
-		dock := g.refitDock(f)
-		if dock == nil || dock.ID != r.DockID {
-			if g.stationByID(r.DockID) == nil {
-				f.Refit = nil
-				p.Message(fmt.Sprintf("%s lost its dock: the refit was abandoned.", f.Name))
-			}
+		pl := g.PlanetAt(f.X, f.Y)
+		if pl == nil || g.refitFunds(pl, f.Owner) == nil {
+			f.Refit = nil
+			p.Message(fmt.Sprintf("%s lost its shipyard: the refit was abandoned.", f.Name))
 			continue
+		}
+		if _, _, err := g.refitSite(f); err != nil {
+			continue // blockaded: work pauses
 		}
 		r.TurnsLeft--
 		if r.TurnsLeft > 0 {
@@ -196,7 +206,7 @@ func (g *Game) progressShipRefits() {
 			}
 		}
 		if to == nil || idx < 0 {
-			g.payDock(dock, r.Cost, 1)
+			g.refund(f, r.Cost)
 			p.Message(fmt.Sprintf("%s's refit was abandoned and its minerals returned.", f.Name))
 			continue
 		}
@@ -223,7 +233,7 @@ func (g *Game) progressShipRefits() {
 		if !merged {
 			f.Stacks = append(f.Stacks, refit)
 		}
-		// A smaller tank or hold: spill the excess into the dock.
+		// A smaller tank or hold: spill the excess into the yard.
 		fs := g.FleetStats(f)
 		f.Fuel = min(f.Fuel, float64(fs.FuelCap))
 		if over := f.Cargo.Minerals.Total() + f.Cargo.Colonists - fs.CargoCap; over > 0 && f.Cargo.Minerals.Total() > 0 {
@@ -233,7 +243,7 @@ func (g *Game) progressShipRefits() {
 				spill[i] = min(f.Cargo.Minerals[i], (f.Cargo.Minerals[i]*over+total-1)/total)
 			}
 			f.Cargo.Minerals = f.Cargo.Minerals.Sub(spill)
-			g.payDock(dock, spill, 1)
+			g.refund(f, spill)
 		}
 		p.Message(fmt.Sprintf("%s finished refitting %d ship%s to %s.", f.Name, n, plural(n), to.Name))
 	}
