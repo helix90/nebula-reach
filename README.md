@@ -298,11 +298,14 @@ JavaScript client, and it runs on Fly.io.
   Shields are a pool shared by the whole stack, and some shields regenerate each
   round. Ships that outrange their enemy keep their distance and fire from beyond its
   reach, while chasers lead their targets. Backing away while firing is slow (half
-  speed), and the battlefield has an edge, so equally fast pursuers do catch kiting
-  ships.
+  speed), and the battlefield has an edge that ships backing away can't cross, so
+  equally fast pursuers do catch kiting ships. Pursuers may cross it to run down
+  fleeing ships.
   - Planetary defense batteries outrange every ship weapon (range 6 + Weapons
     level / 4). Attackers must come within reach and take their fire before they
-    can bombard. Unarmed ships flee and can escape. Armed
+    can bombard. Unarmed ships flee, and escape once they are 15 units from every
+    armed enemy: faster warships run them down, equally fast ones can't close the gap
+    (the ships survive if the battle runs out of rounds), and slower ones lose them. Armed
   ships over an undefended enemy world bombard it, and colonists unloaded onto an
   enemy world fight for control.
   - **Blockades.** Armed warships of another empire left in orbit after the battle

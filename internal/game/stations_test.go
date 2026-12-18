@@ -657,3 +657,38 @@ func TestStationIdleReasons(t *testing.T) {
 		t.Errorf("no drills reason: %q", r)
 	}
 }
+
+func TestFasterWarshipsCatchFleeingShips(t *testing.T) {
+	g, p, enemy, _ := stationTestGame(t)
+	var home *Planet
+	for _, pl := range g.Planets {
+		if pl.Owner == p.ID {
+			home = pl
+		}
+	}
+	home.Defenses = 10
+	scout := enemy.designByName("Scout")
+	run := func(engine string) (caught int) {
+		dd := p.addDesign("DD "+engine, "destroyer", engine, "pulse", "pulse", "pulse", "", "")
+		for seed := int64(0); seed < 20; seed++ {
+			g.Fleets = nil
+			f := g.newFleet(p.ID, "DDs", home.X, home.Y)
+			f.Stacks = []Stack{{DesignID: dd.ID, Count: 3}}
+			s := g.newFleet(enemy.ID, "Scout", home.X, home.Y)
+			s.Stacks = []Stack{{DesignID: scout.ID, Count: 1}}
+			g.resolveCombat(rand.New(rand.NewSource(seed)))
+			if s.ShipCount() == 0 {
+				caught++
+			}
+		}
+		return caught
+	}
+	// The scout has battle speed 1.75. Equally fast destroyers can't close
+	// the gap; faster ones run it down, even at a defended world.
+	if c := run("fusion"); c != 0 {
+		t.Errorf("equally fast destroyers caught the scout %d/20 times", c)
+	}
+	if c := run("vector"); c != 20 {
+		t.Errorf("faster destroyers caught the scout only %d/20 times", c)
+	}
+}

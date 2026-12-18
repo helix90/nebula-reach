@@ -16,7 +16,7 @@ import (
 const (
 	battleRounds   = 16
 	battleStart    = 10.0 // distance between opposing sides at the start
-	escapeDistance = 15.0 // unarmed ships this far from the centre escape
+	escapeDistance = 15.0 // unarmed ships this far from every armed enemy escape
 	arenaRadius    = 15.0 // armed ships can't retreat beyond this
 	defenseHP      = 80
 	defenseDamage  = 8.0
@@ -442,24 +442,30 @@ func (g *Game) battle(rng *rand.Rand, x, y float64, fleets []*Fleet, pl *Planet)
 		}
 		// Movement is decided from the positions at the start of the round.
 		type move struct {
-			u    *combatant
-			x, y float64
+			u       *combatant
+			x, y    float64
+			retreat bool
 		}
 		var moves []move
 		for _, u := range units {
 			if !u.alive() || u.planet != nil || u.station != nil || u.speed <= 0 {
 				continue
 			}
-			nx, ny := u.tactic(units)
-			moves = append(moves, move{u, nx, ny})
+			nx, ny, back := u.tactic(units)
+			moves = append(moves, move{u, nx, ny, back})
 		}
 		for _, m := range moves {
 			m.u.x, m.u.y = m.x, m.y
 			// The battlefield has an edge: armed ships can't retreat forever.
-			if r := math.Hypot(m.u.x, m.u.y); m.u.armed() && r > arenaRadius {
+			// Pursuers may cross it to run down ships fleeing past it.
+			if r := math.Hypot(m.u.x, m.u.y); m.u.armed() && m.retreat && r > arenaRadius {
 				m.u.x, m.u.y = m.u.x*arenaRadius/r, m.u.y*arenaRadius/r
 			}
-			if !m.u.armed() && math.Hypot(m.u.x, m.u.y) >= escapeDistance {
+		}
+		// Unarmed ships escape once they have outrun every armed enemy:
+		// faster pursuers catch them, equally fast ones keep their distance.
+		for _, m := range moves {
+			if !m.u.armed() && clearOfArmedEnemies(m.u, units) {
 				m.u.fled = true
 			}
 		}
@@ -472,6 +478,17 @@ func (g *Game) battle(rng *rand.Rand, x, y float64, fleets []*Fleet, pl *Planet)
 
 	g.Battles = append(g.Battles, rec)
 	g.reportBattle(x, y, pl, units, rounds)
+}
+
+// clearOfArmedEnemies reports whether u is at least escapeDistance from
+// every living armed enemy.
+func clearOfArmedEnemies(u *combatant, units []*combatant) bool {
+	for _, t := range units {
+		if t.alive() && t.armed() && t.owner != u.owner && u.dist(t) < escapeDistance {
+			return false
+		}
+	}
+	return true
 }
 
 // battleContinues reports whether some armed unit still has a living enemy.
@@ -503,8 +520,9 @@ func nearestEnemy(u *combatant, units []*combatant, within float64) *combatant {
 	return best
 }
 
-// tactic returns where a unit wants to move this round.
-func (u *combatant) tactic(units []*combatant) (float64, float64) {
+// tactic returns where a unit wants to move this round, and whether it is
+// backing away from an armed enemy.
+func (u *combatant) tactic(units []*combatant) (float64, float64, bool) {
 	var target, threat *combatant
 	td, thd := math.MaxFloat64, math.MaxFloat64
 	for _, t := range units {
@@ -530,21 +548,23 @@ func (u *combatant) tactic(units []*combatant) (float64, float64) {
 	if !u.armed() {
 		// Non-combatants run from the nearest armed enemy (or the centre).
 		if threat == nil {
-			return u.x, u.y
+			return u.x, u.y, false
 		}
-		return step(threat, -u.speed)
+		x, y := step(threat, -u.speed)
+		return x, y, true
 	}
 	if target == nil {
-		return u.x, u.y
+		return u.x, u.y, false
 	}
 	want := u.maxRange * 0.95
 	// Kite: if we outrange the nearest threat and it can reach us, back off
 	// while keeping it inside our range.
 	if threat != nil && u.maxRange > threat.maxRange+0.25 && thd <= threat.maxRange+threat.speed+0.01 {
 		if back := math.Min(u.speed*retreatSpeed, want-thd); back > 0 {
-			return step(threat, -back)
+			x, y := step(threat, -back)
+			return x, y, true
 		}
-		return u.x, u.y
+		return u.x, u.y, false
 	}
 	// Pursue. A target that outranges us (or is fleeing) will back away, so
 	// lead it by its speed.
@@ -553,9 +573,10 @@ func (u *combatant) tactic(units []*combatant) (float64, float64) {
 		lead = target.speed
 	}
 	if move := td - want + lead; move > 0 {
-		return step(target, math.Min(u.speed, move))
+		x, y := step(target, math.Min(u.speed, move))
+		return x, y, false
 	}
-	return u.x, u.y
+	return u.x, u.y, false
 }
 
 func (g *Game) reportBattle(x, y float64, pl *Planet, units []*combatant, rounds int) {
