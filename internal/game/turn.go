@@ -307,6 +307,10 @@ func (g *Game) refuel() {
 	for _, f := range g.Fleets {
 		if pl := g.PlanetAt(f.X, f.Y); pl != nil && (pl.Owner == f.Owner || g.dockServes(pl, f.Owner)) {
 			f.Fuel = float64(g.FleetStats(f).FuelCap)
+		} else if pl != nil && g.stationServes(pl, f.Owner) {
+			// Any station of ours tops up a share of the tank each turn.
+			fcap := float64(g.FleetStats(f).FuelCap)
+			f.Fuel = math.Min(fcap, f.Fuel+fcap*StationRefuelPct/100)
 		}
 		if cap := float64(g.FleetStats(f).FuelCap); f.Fuel > cap {
 			f.Fuel = cap
@@ -762,12 +766,23 @@ func (g *Game) production() {
 // out of the owner's research budget.
 const DockRate = 40
 
+// StationRefuelPct is the share of a fleet's tank that a station of ours
+// without a dock refuels each turn. Docks and our worlds fill it.
+const StationRefuelPct = 25
+
 // dockServes reports whether an orbital dock at pl works for player id: the
 // dock is theirs, nobody else holds the world, and no armed enemy fleet is
 // there.
 func (g *Game) dockServes(pl *Planet, id int) bool {
 	s := g.StationAt(pl.ID)
-	if s == nil || !s.Dock || s.Owner != id || (pl.Owner >= 0 && pl.Owner != id) {
+	return s != nil && s.Dock && g.stationServes(pl, id)
+}
+
+// stationServes reports whether a station at pl works for player id: it is
+// theirs, nobody else holds the world, and no armed enemy fleet is there.
+func (g *Game) stationServes(pl *Planet, id int) bool {
+	s := g.StationAt(pl.ID)
+	if s == nil || s.Owner != id || (pl.Owner >= 0 && pl.Owner != id) {
 		return false
 	}
 	for _, f := range g.Fleets {

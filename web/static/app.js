@@ -893,6 +893,9 @@ class GameUI {
           ${ss.repair ? `<tr><td>Repair bay</td><td><span class="good">🔧 Our ships here repair ${ss.repair}% of their armor a turn</span></td></tr>` : ''}
           <tr><td>Upkeep</td><td>${station.upkeep} resource${station.upkeep === 1 ? '' : 's'} a turn from research</td></tr>` : station.own ? '' : `<tr><td>Weapons</td><td>${station.armed ? '<span class="bad">Armed</span>' : 'Unarmed'}</td></tr>`}
         <tr><td>Armor</td><td>${station.armor} / ${station.maxArmor}<div class="bar"><div style="width:${100 * station.armor / Math.max(1, station.maxArmor)}%"></div></div></td></tr>`;
+      if (station.own && !station.dock) {
+        h += `<tr><td>Fuel</td><td>${station.refuel ? `<span class="good">⛽ Refuels our fleets here: ${station.refuel}% of their tanks a turn</span>` : '<span class="bad">⛽ Not refuelling: an armed enemy fleet is here, or another empire holds this world</span>'}<div class="muted" style="font-size:12px">A dock fills tanks completely.</div></td></tr>`;
+      }
       if (station.own && station.dock) {
         h += `<tr><td>Dock</td><td>${station.working ? '<span class="good">⚓ Working: refuels our fleets here and builds ships</span>' : '<span class="bad">Shut down: an armed enemy fleet is here, or another empire holds this world</span>'}
           <div class="muted" style="font-size:12px">Builds with up to ${station.dockRate} resources a turn taken from our research budget, and minerals from ${own ? "this world's surface" : 'its storage (unload minerals here to fill it)'}.</div></td></tr>`;
@@ -1143,7 +1146,7 @@ class GameUI {
     }
     h += `<div class="row"><button id="wp-mode" class="${this.wpMode ? 'primary' : ''}">${this.wpMode ? 'Done adding' : 'Add waypoints'}</button>
       ${wps.length ? '<button id="wp-clear">Clear</button>' : ''}</div>
-      <p class="muted" style="font-size:12px">Speed is warp² ly per turn. ${st.ramscoop ? 'Ramscoop fleets never need fuel.' : 'Above the efficient warp (*), fuel use climbs steeply. Fleets refuel at your planets; an empty fleet drifts at warp 1.'}</p>`;
+      <p class="muted" style="font-size:12px">Speed is warp² ly per turn. ${st.ramscoop ? 'Ramscoop fleets never need fuel.' : 'Above the efficient warp (*), fuel use climbs steeply. Fleets refuel fully at your planets and docks, and a quarter of the tank a turn at your other stations; an empty fleet drifts at warp 1.'}</p>`;
 
     // Cargo transfer at own planet.
     const pl = f.planetId >= 0 ? this.planet(f.planetId) : null;

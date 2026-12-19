@@ -1,6 +1,7 @@
 package game
 
 import (
+	"math"
 	"math/rand"
 	"strings"
 	"testing"
@@ -690,5 +691,43 @@ func TestFasterWarshipsCatchFleeingShips(t *testing.T) {
 	}
 	if c := run("vector"); c != 20 {
 		t.Errorf("faster destroyers caught the scout only %d/20 times", c)
+	}
+}
+
+func TestStationsRefuelFleets(t *testing.T) {
+	g, p, enemy, rock := stationTestGame(t)
+	st := placeStation(g, p, p.designByName("Mining Outpost"), rock)
+	if st == nil || st.Dock {
+		t.Fatal("need a plain outpost")
+	}
+	scout := g.newFleet(p.ID, "Scout", rock.X, rock.Y)
+	scout.Stacks = []Stack{{DesignID: p.designByName("Scout").ID, Count: 1}}
+	fcap := float64(g.FleetStats(scout).FuelCap)
+	scout.Fuel = 0
+	g.refuel()
+	if want := fcap * StationRefuelPct / 100; math.Abs(scout.Fuel-want) > 1e-9 {
+		t.Fatalf("outpost refuelled %v, want %v", scout.Fuel, want)
+	}
+	for range 5 {
+		g.refuel()
+	}
+	if scout.Fuel != fcap {
+		t.Errorf("tank not full after several turns: %v / %v", scout.Fuel, fcap)
+	}
+	// Not while an armed enemy is in orbit.
+	scout.Fuel = 0
+	foe := g.newFleet(enemy.ID, "Raid", rock.X, rock.Y)
+	foe.Stacks = []Stack{{DesignID: enemy.designByName("Picket").ID, Count: 1}}
+	g.refuel()
+	if scout.Fuel != 0 {
+		t.Errorf("refuelled under blockade: %v", scout.Fuel)
+	}
+	// Another empire's station gives us nothing.
+	foe.Stacks = nil
+	g.removeDeadFleets()
+	st.Owner = enemy.ID
+	g.refuel()
+	if scout.Fuel != 0 {
+		t.Errorf("refuelled at an enemy station: %v", scout.Fuel)
 	}
 }

@@ -149,8 +149,10 @@ JavaScript client, and it runs on Fly.io.
     sharply above an engine's efficient warp.
   - Better drives burn less: Fold Drives use half the fuel of Ion Drives, and Vector
     Thrusters use more.
-  - Fleets refuel at your own planets. A fleet that runs low slows down, and an
-    empty one drifts at warp 1.
+  - Fleets refuel fully at your own planets and orbital docks, and a quarter of
+    their tank each turn at any other station of yours (not while an armed enemy is
+    in orbit or another empire holds the world). A fleet that runs low slows down,
+    and an empty one drifts at warp 1.
   - The fleet panel shows the fuel each leg needs and flags legs it can't afford.
     The designer shows each design's burn rate and range.
 - **Fuel tankers.** The Fuel Tanker hull (500 mg tank plus two general slots) and
