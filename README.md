@@ -153,7 +153,9 @@ JavaScript client, and it runs on Fly.io.
     their tank each turn at any other station of yours (not while an armed enemy is
     in orbit or another empire holds the world). A fleet that runs low slows down,
     and an empty one drifts at warp 1.
-  - The fleet panel shows the fuel each leg needs and flags legs it can't afford.
+  - The fleet panel shows the fuel each leg needs and flags legs it can't afford,
+    counting a full tank at your worlds and docks and a top-up at your other stations
+    on the way (a fleet ends a turn at every waypoint).
     The designer shows each design's burn rate and range.
 - **Fuel tankers.** The Fuel Tanker hull (500 mg tank plus two general slots) and
   the Fuel Transfer Boom part (Propulsion 2, fits any hull) can refuel other fleets.

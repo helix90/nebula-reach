@@ -1120,7 +1120,8 @@ class GameUI {
       const d = Math.hypot(w.x - px, w.y - py); px = w.x; py = w.y;
       total += Math.ceil(d / (w.warp * w.warp) || 0);
       const name = this.wpName(w);
-      // Fuel needed for this leg; fleets refuel on reaching one of our planets.
+      // Fuel needed for this leg. A fleet ends a turn at every waypoint, so it
+      // fills up at our planets and docks, and tops up at our other stations.
       let fuelStr = '';
       if (!st.ramscoop) {
         const need = (st.fuelUse[Math.min(w.warp, st.maxWarp)] || 0) * d;
@@ -1128,8 +1129,13 @@ class GameUI {
         fuelStr = fuel < -0.01 ? ` · <span class="bad" title="Not enough fuel: the fleet will slow down, down to warp 1 when empty">⛽ ${fmt(Math.ceil(need))} — short ${fmt(Math.ceil(-fuel))}</span>`
           : ` · ⛽ ${fmt(Math.ceil(need))}`;
         const wpPlanet = w.planetId >= 0 ? this.planet(w.planetId) : null;
+        const wpStation = wpPlanet && (v.stations || []).find((x) => x.own && x.planetId === wpPlanet.id);
+        fuel = Math.max(fuel, 0);
         if (wpPlanet && wpPlanet.owner === this.me.id) fuel = st.fuelCap;
-        else fuel = Math.max(fuel, 0);
+        else if (wpStation && wpStation.refuel) {
+          fuel = Math.min(st.fuelCap, fuel + st.fuelCap * wpStation.refuel / 100);
+          if (wpStation.refuel < 100) fuelStr += ` <span class="good" title="${esc(wpStation.name)} tops up ${wpStation.refuel}% of the tank each turn the fleet ends there">+${wpStation.refuel}% refuel</span>`;
+        }
       }
       return `<div class="wp" data-i="${i}"><span class="grow">${i + 1}. ${name} <span class="muted">${d.toFixed(0)} ly · ~${total} turn${total === 1 ? '' : 's'}${fuelStr}</span></span>
         <select data-act="warp">${Array.from({ length: st.maxWarp }, (_, k) => k + 1).map((k) => `<option ${k === w.warp ? 'selected' : ''} value="${k}">W${k}${k === st.idealWarp ? '*' : ''}</option>`).join('')}</select>
