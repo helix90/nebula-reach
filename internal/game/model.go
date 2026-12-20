@@ -518,6 +518,17 @@ func (g *Game) Migrate() bool {
 			}
 		}
 	}
+	if g.Version < 6 {
+		// Version 6 raised the Scholarly research bonus from +30% to +60%.
+		for _, p := range g.Players {
+			if p.Race.Archetype == "lyrran" && p.Race.SciMult == 1.3 {
+				p.Race.SciMult = 1.6
+				if g.Status == StatusActive && !p.Eliminated {
+					p.Message("New: the Lyrran Scholarly trait now gives +60% research, up from +30%.")
+				}
+			}
+		}
+	}
 	if g.convertStations() {
 		changed = true
 	}
@@ -885,7 +896,7 @@ func (g *Game) MiningYield(f *Fleet, pl *Planet) Minerals {
 }
 
 // CurrentVersion is the save format written by this build.
-const CurrentVersion = 5
+const CurrentVersion = 6
 
 // HomeworldMinConc is the floor under a homeworld's mineral concentrations:
 // its core deposits never run dry, however hard it is mined.

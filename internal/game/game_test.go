@@ -2254,3 +2254,21 @@ func TestHomeworldCoreDeposits(t *testing.T) {
 		t.Fatal("ordinary worlds should mine down to 1")
 	}
 }
+
+func TestScholarlyBuffMigrates(t *testing.T) {
+	g := aiDuel(t, "vhorr", "lyrran")
+	lyrran := g.Players[1]
+	if lyrran.Race.SciMult != 1.6 {
+		t.Fatalf("new Lyrran research bonus = %v, want 1.6", lyrran.Race.SciMult)
+	}
+	lyrran.Race.SciMult = 1.3
+	growth := g.Players[0].Race.Growth
+	g.Version = 5
+	g.Migrate()
+	if lyrran.Race.SciMult != 1.6 {
+		t.Fatalf("migration left Lyrran research bonus at %v", lyrran.Race.SciMult)
+	}
+	if g.Players[0].Race.SciMult != 1 || g.Players[0].Race.Growth != growth {
+		t.Fatal("migration changed another race")
+	}
+}

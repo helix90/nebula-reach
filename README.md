@@ -19,7 +19,7 @@ JavaScript client, and it runs on Fly.io.
   | Thalassi | Adaptive: wide habitable range, slow growth | Tidecaller Hold: a 90 kT cargo pod |
   | Ossuan Brood | Prolific: fast growth, narrow range | Brood Chamber: a colony module carrying 50 kT |
   | Vhorr | Industrious: +25% resources | Forge Hammer: a heavy early weapon |
-  | Lyrran | Scholarly: +30% research | Lattice Eye: a 90 ly scanner |
+  | Lyrran | Scholarly: +60% research | Lattice Eye: a 90 ly scanner |
   | Durmak | Excavators: +40% mining | Bedrock Plating: heavy early armor |
   | Ny'kesh | Nomads | Void Skimmer: a fast early engine |
   | Umbrani | Shrouded: +20% stealth on every ship, +10% research | Veil Mantle: a 45% cloak from turn one |
