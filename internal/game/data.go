@@ -276,21 +276,21 @@ var Components = []Component{
 	// deflector ─┬─ barrier ── phase ─┬─ aegis
 	//            └─ reflex ── flux ───┘     (regenerating)
 	{ID: "deflector", Name: "Deflector", Kind: KindShield, Mass: 1, Cost: 5, Minerals: Minerals{1, 0, 2}, Req: Requirement{FieldEnergy, 1}, Shield: 20},
-	{ID: "barrier", Name: "Barrier Field", Kind: KindShield, Parents: []string{"deflector"}, Mass: 1, Cost: 10, Minerals: Minerals{2, 0, 5}, Req: Requirement{FieldEnergy, 4}, Shield: 50},
-	{ID: "reflex", Name: "Reflex Screen", Kind: KindShield, Parents: []string{"deflector"}, Mass: 1, Cost: 10, Minerals: Minerals{1, 1, 5}, Req: Requirement{FieldEnergy, 4}, Shield: 32, Regen: 30},
-	{ID: "phase", Name: "Phase Screen", Kind: KindShield, Parents: []string{"barrier"}, Mass: 2, Cost: 18, Minerals: Minerals{4, 0, 8}, Req: Requirement{FieldEnergy, 8}, Shield: 100},
-	{ID: "flux", Name: "Flux Mantle", Kind: KindShield, Parents: []string{"reflex"}, Mass: 2, Cost: 18, Minerals: Minerals{3, 2, 8}, Req: Requirement{FieldEnergy, 8}, Shield: 65, Regen: 35},
-	{ID: "aegis", Name: "Aegis Lattice", Kind: KindShield, Parents: []string{"phase", "flux"}, Mass: 2, Cost: 30, Minerals: Minerals{6, 2, 14}, Req: Requirement{FieldEnergy, 13}, Shield: 180, Regen: 15},
+	{ID: "barrier", Name: "Barrier Field", Kind: KindShield, Parents: []string{"deflector"}, Mass: 1, Cost: 10, Minerals: Minerals{2, 0, 5}, Req: Requirement{FieldEnergy, 4}, Shield: 70},
+	{ID: "reflex", Name: "Reflex Screen", Kind: KindShield, Parents: []string{"deflector"}, Mass: 1, Cost: 10, Minerals: Minerals{1, 1, 5}, Req: Requirement{FieldEnergy, 4}, Shield: 32, Regen: 18},
+	{ID: "phase", Name: "Phase Screen", Kind: KindShield, Parents: []string{"barrier"}, Mass: 2, Cost: 18, Minerals: Minerals{4, 0, 8}, Req: Requirement{FieldEnergy, 8}, Shield: 140},
+	{ID: "flux", Name: "Flux Mantle", Kind: KindShield, Parents: []string{"reflex"}, Mass: 2, Cost: 18, Minerals: Minerals{3, 2, 8}, Req: Requirement{FieldEnergy, 8}, Shield: 65, Regen: 16},
+	{ID: "aegis", Name: "Aegis Lattice", Kind: KindShield, Parents: []string{"phase", "flux"}, Mass: 2, Cost: 30, Minerals: Minerals{6, 2, 14}, Req: Requirement{FieldEnergy, 13}, Shield: 150, Regen: 10},
 
 	// ---- Armor (Construction) ----
 	// steel ─┬─ ceramite ── nanoweave ─┬─ neutronic   (light)
 	//        └─ reactive ── bastion ───┘              (heavy)
 	{ID: "steel", Name: "Steel Plating", Kind: KindArmor, Mass: 9, Cost: 5, Minerals: Minerals{8, 0, 0}, Req: Requirement{FieldConstruction, 0}, Armor: 50},
-	{ID: "ceramite", Name: "Ceramite Plating", Kind: KindArmor, Parents: []string{"steel"}, Mass: 6, Cost: 10, Minerals: Minerals{8, 2, 0}, Req: Requirement{FieldConstruction, 3}, Armor: 95},
+	{ID: "ceramite", Name: "Ceramite Plating", Kind: KindArmor, Parents: []string{"steel"}, Mass: 6, Cost: 10, Minerals: Minerals{8, 2, 0}, Req: Requirement{FieldConstruction, 3}, Armor: 110},
 	{ID: "reactive", Name: "Reactive Plating", Kind: KindArmor, Parents: []string{"steel"}, Mass: 15, Cost: 9, Minerals: Minerals{14, 0, 1}, Req: Requirement{FieldConstruction, 3}, Armor: 135},
-	{ID: "nanoweave", Name: "Nanoweave Armor", Kind: KindArmor, Parents: []string{"ceramite"}, Mass: 5, Cost: 18, Minerals: Minerals{10, 4, 2}, Req: Requirement{FieldConstruction, 7}, Armor: 180},
+	{ID: "nanoweave", Name: "Nanoweave Armor", Kind: KindArmor, Parents: []string{"ceramite"}, Mass: 5, Cost: 18, Minerals: Minerals{10, 4, 2}, Req: Requirement{FieldConstruction, 7}, Armor: 260},
 	{ID: "bastion", Name: "Bastion Plate", Kind: KindArmor, Parents: []string{"reactive"}, Mass: 22, Cost: 16, Minerals: Minerals{22, 2, 2}, Req: Requirement{FieldConstruction, 7}, Armor: 270},
-	{ID: "neutronic", Name: "Neutronic Shell", Kind: KindArmor, Parents: []string{"nanoweave", "bastion"}, Mass: 8, Cost: 30, Minerals: Minerals{16, 6, 4}, Req: Requirement{FieldConstruction, 12}, Armor: 320},
+	{ID: "neutronic", Name: "Neutronic Shell", Kind: KindArmor, Parents: []string{"nanoweave", "bastion"}, Mass: 8, Cost: 30, Minerals: Minerals{16, 6, 4}, Req: Requirement{FieldConstruction, 12}, Armor: 420},
 
 	// ---- Electronics ----
 	// optic ── gravimetric ── hyperwave ── omniscope

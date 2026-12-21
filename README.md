@@ -313,6 +313,11 @@ JavaScript client, and it runs on Fly.io.
   weapon wins every matchup decisively: the leader at each tier (Seeker or Rail
   Driver early, Siege Torpedo or Plasma mid-game, Mass Driver, Siege or Hellfire
   late) is challenged by at least one other weapon.
+  Armor and shields were balanced the same way: at each tech level, heavy and
+  light armor, big shield pools and regenerating shields all trade within a few
+  points of each other. Heavy armor is cheap but slows ships down; light armor
+  costs more and keeps them fast. Pool shields (Barrier, Phase) soak a big first
+  volley; regenerating ones (Reflex, Flux) win long fights.
 
   Shields are a pool shared by the whole stack, and some shields regenerate each
   round. Ships that outrange their enemy keep their distance and fire from beyond its
@@ -373,7 +378,7 @@ JavaScript client, and it runs on Fly.io.
   | Umbrani | Infiltrator | Wide quiet expansion, cloaked warships; prefers targets whose scanners give less than a turn or two of warning |
 
   The styles were tuned in simulated eight-race games: over 80 games of 200 turns,
-  every race playing its own style averages between about 3.5th and 5.1st of eight.
+  every race playing its own style averages between about 3.5th and 4.9th of eight.
 
   Every AI weighs its fleet against the batteries and visible fleets at each target
   before attacking, prefers rich and nearby targets, and calls off an attack if the
