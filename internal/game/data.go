@@ -260,9 +260,9 @@ var Components = []Component{
 	// Kinetic:  rail ── massdriver
 	{ID: "pulse", Name: "Pulse Laser", Kind: KindWeapon, Class: ClassBeam, Mass: 2, Cost: 5, Minerals: Minerals{0, 4, 0}, Req: Requirement{FieldWeapons, 0}, Damage: 10, Range: 2},
 	{ID: "heavylaser", Name: "Heavy Laser", Kind: KindWeapon, Class: ClassBeam, Parents: []string{"pulse"}, Mass: 4, Cost: 9, Minerals: Minerals{0, 7, 1}, Req: Requirement{FieldWeapons, 2}, Damage: 22, Range: 1},
-	{ID: "beamlaser", Name: "Beam Laser", Kind: KindWeapon, Class: ClassBeam, Parents: []string{"pulse"}, Mass: 3, Cost: 9, Minerals: Minerals{0, 6, 2}, Req: Requirement{FieldWeapons, 2}, Damage: 13, Range: 3},
+	{ID: "beamlaser", Name: "Beam Laser", Kind: KindWeapon, Class: ClassBeam, Parents: []string{"pulse"}, Mass: 3, Cost: 9, Minerals: Minerals{0, 6, 2}, Req: Requirement{FieldWeapons, 2}, Damage: 15, Range: 3},
 	{ID: "plasma", Name: "Plasma Cannon", Kind: KindWeapon, Class: ClassBeam, Parents: []string{"heavylaser"}, Mass: 6, Cost: 20, Minerals: Minerals{0, 12, 4}, Req: Requirement{FieldWeapons, 6}, Damage: 48, Range: 1},
-	{ID: "lance", Name: "Particle Lance", Kind: KindWeapon, Class: ClassBeam, Parents: []string{"beamlaser"}, Mass: 4, Cost: 14, Minerals: Minerals{0, 8, 3}, Req: Requirement{FieldWeapons, 5}, Damage: 24, Range: 4},
+	{ID: "lance", Name: "Particle Lance", Kind: KindWeapon, Class: ClassBeam, Parents: []string{"beamlaser"}, Mass: 4, Cost: 14, Minerals: Minerals{0, 8, 3}, Req: Requirement{FieldWeapons, 5}, Damage: 28, Range: 4},
 	{ID: "graviton", Name: "Graviton Spear", Kind: KindWeapon, Class: ClassBeam, Parents: []string{"lance"}, Mass: 8, Cost: 32, Minerals: Minerals{4, 16, 6}, Req: Requirement{FieldWeapons, 11}, Damage: 55, Range: 5},
 	{ID: "nova", Name: "Nova Projector", Kind: KindWeapon, Class: ClassBeam, Parents: []string{"plasma"}, Mass: 10, Cost: 50, Minerals: Minerals{6, 24, 10}, Req: Requirement{FieldWeapons, 14}, Damage: 120, Range: 1.5},
 	{ID: "seeker", Name: "Seeker Missile", Kind: KindWeapon, Class: ClassMissile, Mass: 4, Cost: 8, Minerals: Minerals{3, 2, 3}, Req: Requirement{FieldWeapons, 1}, Damage: 20, Range: 5, Accuracy: 65},

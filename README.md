@@ -367,7 +367,7 @@ JavaScript client, and it runs on Fly.io.
   | Umbrani | Infiltrator | Wide quiet expansion, cloaked warships; prefers targets whose scanners give less than a turn or two of warning |
 
   The styles were tuned in simulated eight-race games: over 80 games of 200 turns,
-  every race playing its own style averages between 3.9th and 4.9th of eight.
+  every race playing its own style averages between about 3.6th and 5.1st of eight.
 
   Every AI weighs its fleet against the batteries and visible fleets at each target
   before attacking, prefers rich and nearby targets, and calls off an attack if the
