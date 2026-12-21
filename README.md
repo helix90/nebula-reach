@@ -308,6 +308,12 @@ JavaScript client, and it runs on Fly.io.
   - **Missiles** can miss, but half their damage bypasses shields.
   - **Kinetics** are steady.
 
+  Weapon stats were balanced with simulated fights between equal-cost fleets of
+  the weapons available at the same tech level, with and without shields. No
+  weapon wins every matchup decisively: the leader at each tier (Seeker or Rail
+  Driver early, Siege Torpedo or Plasma mid-game, Mass Driver, Siege or Hellfire
+  late) is challenged by at least one other weapon.
+
   Shields are a pool shared by the whole stack, and some shields regenerate each
   round. Ships that outrange their enemy keep their distance and fire from beyond its
   reach, while chasers lead their targets. Backing away while firing is slow (half
@@ -367,7 +373,7 @@ JavaScript client, and it runs on Fly.io.
   | Umbrani | Infiltrator | Wide quiet expansion, cloaked warships; prefers targets whose scanners give less than a turn or two of warning |
 
   The styles were tuned in simulated eight-race games: over 80 games of 200 turns,
-  every race playing its own style averages between about 3.6th and 5.1st of eight.
+  every race playing its own style averages between about 3.5th and 5.1st of eight.
 
   Every AI weighs its fleet against the batteries and visible fleets at each target
   before attacking, prefers rich and nearby targets, and calls off an attack if the
