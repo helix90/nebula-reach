@@ -46,7 +46,7 @@ var aiPersonas = map[string]*aiPersona{
 		Doctrine: 1, Research: [NumFields]float64{0.9, 0.8, 1.4, 1, 0.8, 1.4}, ResearchPct: 30,
 		Scouts: 4, Colonizers: 6, MinHab: 5, ColonyPop: 25000,
 		Miners: 6, Stations: 5, DefenseTurn: 25, DefenseRate: 2,
-		WarTurn: 25, MaxWarQueue: 1, MinFleet: 5, AttackRatio: 2},
+		WarTurn: 25, MaxWarQueue: 2, MinFleet: 5, AttackRatio: 2},
 	"swarm": {Race: "ossuan", Style: "Swarm", Description: "Breeds fast, floods the map with settlers and throws waves of light warships at its neighbours early.",
 		Doctrine: 0, Research: [NumFields]float64{0.8, 1.4, 1, 1, 0.6, 1.3}, ResearchPct: 20,
 		Scouts: 3, Colonizers: 5, MinHab: 10, ColonyPop: 20000,

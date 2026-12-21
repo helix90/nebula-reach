@@ -741,7 +741,7 @@ func (g *Game) production() {
 		for i := range mined {
 			if mined[i] > 0 && pl.Conc[i] > pl.MinConc() {
 				// Concentration slowly decays as the crust is stripped.
-				if g.Turn%max(1, 100/max(1, mined[i])) == 0 {
+				if g.Turn%max(1, 100*owner.DepleteMult()/max(1, mined[i])) == 0 {
 					pl.Conc[i]--
 				}
 			}
@@ -1469,6 +1469,7 @@ func (g *Game) mining() {
 		if pl.Asteroid {
 			wear = asteroidWear
 		}
+		wear *= owner.DepleteMult()
 		for i, amt := range yield {
 			// Loose surface minerals first, then the crust.
 			loose := min(amt, pl.Surface[i])
@@ -1621,6 +1622,7 @@ func (g *Game) stationMining() {
 		if pl.Asteroid {
 			wear = asteroidWear
 		}
+		wear *= g.Player(s.Owner).DepleteMult()
 		for i, amt := range yield {
 			pl.Dug[i] += amt
 			for pl.Dug[i] >= wear && pl.Conc[i] > pl.MinConc() {

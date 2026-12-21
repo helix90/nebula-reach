@@ -241,6 +241,7 @@ func TestLegacyRaceGetsUniqueTech(t *testing.T) {
 func TestTechTreeBranches(t *testing.T) {
 	g := newTestGame(t, 1, 0, "tiny")
 	p := g.Players[0]
+	p.Race.SciMult = 1 // exact point accounting
 	heavy, beam := ComponentByID("heavylaser"), ComponentByID("beamlaser")
 	if p.CanUse(heavy) || p.CanResearch(heavy) {
 		t.Fatal("heavy laser should need Weapons 2 and research")
@@ -2270,5 +2271,52 @@ func TestScholarlyBuffMigrates(t *testing.T) {
 	}
 	if g.Players[0].Race.SciMult != 1 || g.Players[0].Race.Growth != growth {
 		t.Fatal("migration changed another race")
+	}
+}
+
+func TestDurmakDepositsLastLonger(t *testing.T) {
+	g := aiDuel(t, "durmak", "solari")
+	if g.Players[0].DepleteMult() != 2 || g.Players[1].DepleteMult() != 1 {
+		t.Fatal("only the Durmak should have slow depletion")
+	}
+	var hws [2]*Planet
+	for _, pl := range g.Planets {
+		if pl.Owner >= 0 && pl.Owner < 2 {
+			hws[pl.Owner] = pl
+		}
+	}
+	for _, hw := range hws {
+		hw.Conc = Minerals{100, 100, 100}
+	}
+	var mined [2]int
+	for i := 0; i < 200; i++ {
+		g.Turn++
+		for o, hw := range hws {
+			mined[o] += g.MineOutput(hw).Total()
+		}
+		g.production()
+	}
+	// Wear per kT mined: the Durmak should strip about half as fast.
+	var wear [2]float64
+	for o, hw := range hws {
+		wear[o] = float64(300-hw.Conc.Total()) / float64(mined[o])
+	}
+	if wear[0] <= 0 || wear[1] <= 0 || wear[0] > wear[1]*0.7 {
+		t.Fatalf("concentration lost per kT mined: Durmak %.4f, Solari %.4f", wear[0], wear[1])
+	}
+}
+
+func TestRaceRebalanceMigrates(t *testing.T) {
+	g := aiDuel(t, "solari", "thalassi")
+	sol, tha := g.Players[0], g.Players[1]
+	sol.Race.Growth, sol.Race.ResMult, sol.Race.SciMult = 0.075, 1, 1
+	tha.Race.Growth = 0.04 // not a stock value: left alone
+	g.Version = 6
+	g.Migrate()
+	if sol.Race.Growth != 0.07 || sol.Race.ResMult != 1.05 || sol.Race.SciMult != 1.05 {
+		t.Fatalf("Solari after migration: %+v", sol.Race)
+	}
+	if tha.Race.Growth != 0.04 {
+		t.Fatalf("non-stock growth changed to %v", tha.Race.Growth)
 	}
 }

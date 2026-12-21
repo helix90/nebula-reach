@@ -421,6 +421,51 @@ func (p *Player) CanUse(c *Component) bool {
 }
 
 // RaceStealth is the stealth the player's race adds to every ship.
+// raceBalance7 lists the race values version 7 replaced: growth, resource
+// and research multipliers before the rebalance.
+var raceBalance7 = map[string][3]float64{
+	"solari": {0.075, 1, 1}, "thalassi": {0.055, 1, 1}, "ossuan": {0.095, 1, 1},
+	"lyrran": {0.065, 1, 1.6}, "durmak": {0.065, 1, 1}, "umbrani": {0.065, 1, 1.1},
+}
+
+// migrateRaceBalance moves stock races onto the version 7 values. Values a
+// player's race no longer has at their old defaults are left alone.
+func (g *Game) migrateRaceBalance() {
+	near := func(a, b float64) bool { return math.Abs(a-b) < 1e-9 }
+	for _, p := range g.Players {
+		id := CanonicalRaceID(p.Race.Archetype)
+		old, ok := raceBalance7[id]
+		a := ArchetypeByID(id)
+		if !ok || a == nil {
+			continue
+		}
+		if near(p.Race.Growth, old[0]) {
+			p.Race.Growth = a.Growth
+		}
+		if near(p.Race.ResMult, old[1]) {
+			p.Race.ResMult = a.ResourceMult
+		}
+		if near(p.Race.SciMult, old[2]) {
+			p.Race.SciMult = a.ResearchMult
+		}
+		if g.Status == StatusActive && !p.Eliminated {
+			p.Message("New: the races have been rebalanced. Your " + a.Name + " are now " + a.Trait +
+				fmt.Sprintf(", with %.1f%% population growth.", a.Growth*100))
+		}
+	}
+}
+
+// DepleteMult is how many times longer this race's mining takes to wear a
+// deposit down.
+func (p *Player) DepleteMult() int {
+	if p != nil {
+		if a := ArchetypeByID(p.Race.Archetype); a != nil && a.DepleteMult > 1 {
+			return a.DepleteMult
+		}
+	}
+	return 1
+}
+
 func (p *Player) RaceStealth() int {
 	if a := ArchetypeByID(p.Race.Archetype); a != nil {
 		return a.Stealth
@@ -528,6 +573,9 @@ func (g *Game) Migrate() bool {
 				}
 			}
 		}
+	}
+	if g.Version < 7 {
+		g.migrateRaceBalance()
 	}
 	if g.convertStations() {
 		changed = true
@@ -896,7 +944,7 @@ func (g *Game) MiningYield(f *Fleet, pl *Planet) Minerals {
 }
 
 // CurrentVersion is the save format written by this build.
-const CurrentVersion = 6
+const CurrentVersion = 7
 
 // HomeworldMinConc is the floor under a homeworld's mineral concentrations:
 // its core deposits never run dry, however hard it is mined.

@@ -15,14 +15,19 @@ JavaScript client, and it runs on Fly.io.
 
   | Race | Trait | Unique technology |
   |------|-------|-------------------|
-  | Solari | Balanced | Harmonic Ward: a strong early shield |
-  | Thalassi | Adaptive: wide habitable range, slow growth | Tidecaller Hold: a 90 kT cargo pod |
+  | Solari | Balanced: +5% resources, +5% research | Harmonic Ward: a strong early shield |
+  | Thalassi | Adaptive: wide habitable range, slightly slower growth | Tidecaller Hold: a 90 kT cargo pod |
   | Ossuan Brood | Prolific: fast growth, narrow range | Brood Chamber: a colony module carrying 50 kT |
-  | Vhorr | Industrious: +25% resources | Forge Hammer: a heavy early weapon |
+  | Vhorr | Industrious: +25% resources, slightly slower growth | Forge Hammer: a heavy early weapon |
   | Lyrran | Scholarly: +60% research | Lattice Eye: a 90 ly scanner |
-  | Durmak | Excavators: +40% mining | Bedrock Plating: heavy early armor |
+  | Durmak | Excavators: +40% mining, and their mining wears deposits down half as fast | Bedrock Plating: heavy early armor |
   | Ny'kesh | Nomads | Void Skimmer: a fast early engine |
-  | Umbrani | Shrouded: +20% stealth on every ship, +10% research | Veil Mantle: a 45% cloak from turn one |
+  | Umbrani | Shrouded: +20% stealth on every ship, +20% research | Veil Mantle: a 45% cloak from turn one |
+
+  Most races have a base population growth rate of 7%. The Thalassi and Vhorr
+  grow at 6.5%, and the Ossuan Brood at 8.5%. The traits were balanced with
+  simulated AI games: on otherwise identical empires, no trait averages better
+  than about 2.1 or worse than about 2.9 for its place among four.
 
   Every empire starts with a signature ship design that uses its unique part, and is
   guaranteed two livable worlds near home. Biotech research widens every race's range.
