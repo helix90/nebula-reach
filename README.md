@@ -234,6 +234,10 @@ JavaScript client, and it runs on Fly.io.
     plus the new hull less half the old one when the hull changes. It takes 3 turns
     (5 for a new hull) and is paid from the station's storage, or the planet's
     surface at your own worlds. A refit under way survives deleting the design.
+    To pay for a refit away from your worlds, send a freighter with the **Unload**
+    task: at any station of yours (dock or not) the minerals go into its storage.
+    Whatever doesn't fit stays aboard. Fleets on **Mine / collect** at that station
+    empty its storage first, so take them off while you stock it up.
   - The Empire tab lists your stations with their design and total upkeep.
   - **Older games.** Stations built from the old Mining Station and Orbital Dock kits
     are converted when the server loads the game: they keep their mining, storage

@@ -434,23 +434,14 @@ func (g *Game) arrivalTasks() {
 				}
 				f.Cargo = Cargo{}
 			} else if pl.Owner < 0 {
-				if s := g.StationAt(pl.ID); s != nil && s.Owner == f.Owner && s.Dock {
-					// Into the dock's storage, as far as it holds.
-					space := max(0, s.Cap-s.Stock.Total())
-					for i := range f.Cargo.Minerals {
-						n := min(space, f.Cargo.Minerals[i])
-						s.Stock[i] += n
-						f.Cargo.Minerals[i] -= n
-						space -= n
+				if s := g.StationAt(pl.ID); s != nil && s.Owner == f.Owner {
+					g.unloadToStation(f, s)
+				} else {
+					pl.Surface = pl.Surface.Add(f.Cargo.Minerals)
+					f.Cargo.Minerals = Minerals{}
+					if f.Cargo.Colonists > 0 {
+						owner.Message(fmt.Sprintf("%s dropped minerals at %s; colonists need a colonize order.", f.Name, pl.Name))
 					}
-					if !f.Repeat {
-						owner.Message(fmt.Sprintf("%s unloaded minerals into %s.", f.Name, s.Name))
-					}
-				}
-				pl.Surface = pl.Surface.Add(f.Cargo.Minerals)
-				f.Cargo.Minerals = Minerals{}
-				if f.Cargo.Colonists > 0 {
-					owner.Message(fmt.Sprintf("%s dropped minerals at %s; colonists need a colonize order.", f.Name, pl.Name))
 				}
 			} else {
 				g.invade(f, pl)
@@ -458,6 +449,33 @@ func (g *Game) arrivalTasks() {
 		}
 	}
 	g.removeDeadFleets()
+}
+
+// unloadToStation moves a fleet's minerals into our station's storage at a
+// world nobody holds, as far as the storage has room. What does not fit
+// stays aboard, as do colonists.
+func (g *Game) unloadToStation(f *Fleet, s *Station) {
+	owner := g.Players[f.Owner]
+	space := max(0, s.Cap-s.Stock.Total())
+	moved := 0
+	for i := range f.Cargo.Minerals {
+		n := min(space, f.Cargo.Minerals[i])
+		s.Stock[i] += n
+		f.Cargo.Minerals[i] -= n
+		space -= n
+		moved += n
+	}
+	left := f.Cargo.Minerals.Total()
+	switch {
+	case left > 0:
+		owner.Message(fmt.Sprintf("%s unloaded %d kT into %s; its storage is full (%d kT), so %d kT stay aboard.",
+			f.Name, moved, s.Name, s.Cap, left))
+	case !f.Repeat:
+		owner.Message(fmt.Sprintf("%s unloaded %d kT into %s.", f.Name, moved, s.Name))
+	}
+	if f.Cargo.Colonists > 0 {
+		owner.Message(fmt.Sprintf("%s kept its colonists aboard at %s; they need a colonize order.", f.Name, s.Name))
+	}
 }
 
 // orbitHolder returns an armed fleet of another empire than owner in orbit

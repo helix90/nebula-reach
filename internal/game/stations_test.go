@@ -731,3 +731,41 @@ func TestStationsRefuelFleets(t *testing.T) {
 		t.Errorf("refuelled at an enemy station: %v", scout.Fuel)
 	}
 }
+
+func TestUnloadIntoPlainStation(t *testing.T) {
+	g, p, _, rock := stationTestGame(t)
+	st := placeStation(g, p, p.designByName("Mining Outpost"), rock)
+	if st == nil || st.Dock {
+		t.Fatal("need a plain outpost")
+	}
+	st.Stock = Minerals{}
+	surface := rock.Surface
+	hauler := g.newFleet(p.ID, "Hauler", rock.X, rock.Y)
+	hauler.Stacks = []Stack{{DesignID: p.designByName("Freighter").ID, Count: 1}}
+	hauler.Cargo.Minerals = Minerals{40, 30, 20}
+	hauler.Waypoints = []Waypoint{{X: rock.X, Y: rock.Y, PlanetID: rock.ID, Warp: 5, Task: TaskUnload}}
+	g.arrivalTasks()
+	if st.Stock != (Minerals{40, 30, 20}) || hauler.Cargo.Minerals.Total() != 0 || rock.Surface != surface {
+		t.Fatalf("stock %v, aboard %v, surface %v (was %v)", st.Stock, hauler.Cargo.Minerals, rock.Surface, surface)
+	}
+	// The delivery pays for a refit there.
+	p.Tech[FieldConstruction] = 1
+	d := p.addDesign("Silo Outpost", "outpost", "", "oresilo", "drillrig")
+	var opt *StationOption
+	for _, o := range g.StationOptions(st) {
+		if o.DesignID == d.ID {
+			opt = &o
+		}
+	}
+	if opt == nil || !opt.OK {
+		t.Fatalf("refit not affordable from delivered stock: %+v", opt)
+	}
+	// What does not fit stays aboard rather than being dumped on the rock.
+	st.Stock = Minerals{st.Cap - 10, 0, 0}
+	hauler.Cargo.Minerals = Minerals{0, 30, 0}
+	hauler.Waypoints = []Waypoint{{X: rock.X, Y: rock.Y, PlanetID: rock.ID, Warp: 5, Task: TaskUnload}}
+	g.arrivalTasks()
+	if st.Stock.Total() != st.Cap || hauler.Cargo.Minerals != (Minerals{0, 20, 0}) || rock.Surface != surface {
+		t.Fatalf("full storage: stock %v/%d, aboard %v, surface %v", st.Stock, st.Cap, hauler.Cargo.Minerals, rock.Surface)
+	}
+}
