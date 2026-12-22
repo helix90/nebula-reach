@@ -323,6 +323,10 @@ JavaScript client, and it runs on Fly.io.
   faster and further on a tank, and ramscoops never need fuel but cost the most
   for what they do in battle. Battle speed has diminishing returns: past about
   2.5, extra speed adds little.
+  Warship hulls were checked the same way, fitted alike and fought at equal cost:
+  each new hull (Destroyer at Construction 3, Cruiser at 7, Battleship at 12,
+  Dreadnought at 17) leads modestly when it arrives, while the hull before it
+  stays a reasonable, cheaper choice.
 
   Shields are a pool shared by the whole stack, and some shields regenerate each
   round. Ships that outrange their enemy keep their distance and fire from beyond its
