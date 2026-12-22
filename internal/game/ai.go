@@ -729,14 +729,18 @@ func (g *Game) aiStranded(p *Player) []*Fleet {
 	return out
 }
 
-// aiTankers sends tankers to fleets that are running dry. The fleet holds
-// position so the tanker can reach it; idle tankers away from home go back.
+// aiTankers sends tankers to meet fleets that are running dry. The fleet
+// makes for the nearest friendly world, drifting if it must, and the tanker
+// follows it until they meet; idle tankers away from home go back.
 func (g *Game) aiTankers(p *Player) {
 	stranded := g.aiStranded(p)
 	// Tankers already on their way to someone.
 	enRoute := func(f *Fleet) bool {
 		for _, t := range g.Fleets {
 			if t.Owner == p.ID && len(t.Waypoints) > 0 && g.aiIsTanker(g.FleetStats(t)) {
+				if t.Waypoints[0].FleetID == f.ID {
+					return true
+				}
 				last := t.Waypoints[len(t.Waypoints)-1]
 				if dist(last.X, last.Y, f.X, f.Y) < 0.01 {
 					return true
@@ -747,8 +751,15 @@ func (g *Game) aiTankers(p *Player) {
 	}
 	idle := g.aiIdleTankers(p)
 	for _, f := range stranded {
+		// Head for home: it shortens the tanker's trip, and keeps a dry
+		// fleet from drifting deeper into enemy space.
+		if home := g.aiNearestOwn(p, f.X, f.Y); home != nil && !g.aiTankerChasing(p, f) {
+			if n := len(f.Waypoints); n == 0 || f.Waypoints[n-1].PlanetID != home.ID {
+				f.Waypoints = []Waypoint{{X: home.X, Y: home.Y, PlanetID: home.ID, Warp: g.FleetStats(f).IdealWarp}}
+				f.Repeat = false
+			}
+		}
 		if enRoute(f) {
-			f.Waypoints = nil // wait for the tanker
 			continue
 		}
 		// Nearest idle tanker with fuel to spare for the trip.
@@ -778,12 +789,8 @@ func (g *Game) aiTankers(p *Player) {
 				break
 			}
 		}
-		pid := -1
-		if pl := g.PlanetAt(f.X, f.Y); pl != nil {
-			pid = pl.ID
-		}
-		best.Waypoints = []Waypoint{{X: f.X, Y: f.Y, PlanetID: pid, Warp: g.FleetStats(best).IdealWarp}}
-		f.Waypoints = nil
+		best.Waypoints = []Waypoint{{X: f.X, Y: f.Y, PlanetID: -1, Warp: g.FleetStats(best).IdealWarp, FleetID: f.ID}}
+		best.Repeat = false
 		g.Players[p.ID].Message(fmt.Sprintf("%s is heading out to refuel %s.", best.Name, f.Name))
 	}
 	// Idle tankers out in space refill at the nearest friendly world (their
@@ -796,6 +803,12 @@ func (g *Game) aiTankers(p *Player) {
 			t.Waypoints = []Waypoint{{X: dock.X, Y: dock.Y, PlanetID: dock.ID, Warp: g.FleetStats(t).IdealWarp}}
 		}
 	}
+}
+
+// aiTankerChasing reports whether f is itself a tanker following another
+// fleet of ours, which keeps its orders even when low on fuel.
+func (g *Game) aiTankerChasing(p *Player, f *Fleet) bool {
+	return len(f.Waypoints) > 0 && f.Waypoints[0].FleetID != 0 && g.aiIsTanker(g.FleetStats(f))
 }
 
 func (g *Game) mergeAI(into, from *Fleet) error {

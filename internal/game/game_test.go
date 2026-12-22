@@ -558,13 +558,19 @@ func TestAITankersRescueStrandedFleets(t *testing.T) {
 		t.Fatalf("stranded fleets: %v", got)
 	}
 	g.aiTankers(p)
-	if len(tk.Waypoints) != 1 || tk.Waypoints[0].X != wf.X || len(wf.Waypoints) != 0 {
+	// The tanker follows the fleet, which keeps drifting home to meet it.
+	if len(tk.Waypoints) != 1 || tk.Waypoints[0].FleetID != wf.ID || len(wf.Waypoints) != 1 || wf.Waypoints[0].PlanetID != home.ID {
 		t.Fatalf("tanker orders %v, fleet orders %v", tk.Waypoints, wf.Waypoints)
 	}
+	start := dist(wf.X, wf.Y, home.X, home.Y)
 	for i := 0; i < 10 && wf.Fuel == 0; i++ {
 		g.moveFleets()
 		g.arrivalTasks()
 		g.refuel()
+		g.aiTankers(p) // must not send a second tanker or stop the fleet
+	}
+	if d := dist(wf.X, wf.Y, home.X, home.Y); d >= start {
+		t.Errorf("the dry fleet should drift toward home while it waits: %.1f -> %.1f ly", start, d)
 	}
 	if wf.Fuel <= 0 {
 		t.Fatal("tanker never refuelled the stranded fleet")

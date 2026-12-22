@@ -403,7 +403,9 @@ JavaScript client, and it runs on Fly.io.
   - Scouts only explore worlds they can get back from, and colony ships only target
     worlds they can reach.
   - Attack fleets bring a tanker when their target is out of round-trip range.
-  - Fleets that run low on fuel wait for a tanker, which then returns home to refill.
+  - Fleets that run low on fuel turn for the nearest friendly world, drifting if
+    they must, and a tanker flies out to meet them on the way, then returns home to
+    refill.
   - Warships out of range of the capital use the nearest colony as a base.
 - **Turn reports.** The Messages tab links every planet, station, fleet and deep-space
   location a message mentions: click one to select it and centre the map on it.
