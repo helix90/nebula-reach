@@ -581,7 +581,7 @@ class GameUI {
     if (selFleet && selFleet.own && (this.wpMode || e.shiftKey)) {
       let wp;
       const fs = selFleet.stats;
-      const target = this.foreignTarget(hit);
+      const target = this.foreignTarget(hit) || this.ownTarget(hit, selFleet);
       if (target) {
         wp = { x: target.x, y: target.y, planetId: -1, warp: fs.idealWarp, task: '', fleetId: target.id };
       } else if (hit && hit.type === 'planet') {
@@ -1028,6 +1028,32 @@ class GameUI {
     return fl[0] || null;
   }
 
+  // ownTarget returns another fleet of ours that a map hit points at, so a
+  // waypoint there meets it (a tanker, say) instead of stopping nearby.
+  ownTarget(hit, self) {
+    if (!hit) return null;
+    let fl = [];
+    if (hit.type === 'fleet') fl = [this.fleet(hit.id)];
+    else if (hit.type === 'group') fl = (this.fleetGroups().find((g) => g.key === hit.key) || { fleets: [] }).fleets;
+    fl = fl.filter((f) => f && f.own && f.id !== self.id).sort((a, b) => b.ships - a.ships);
+    return fl[0] || null;
+  }
+
+  // tankerHtml offers our tankers elsewhere to fly out and refuel fleet f.
+  tankerHtml(f) {
+    const st = f.stats;
+    if (st.ramscoop || st.tanker) return '';
+    const tankers = this.view.fleets.filter((o) => o.own && o.id !== f.id && o.stats && o.stats.tanker && Math.hypot(o.x - f.x, o.y - f.y) >= 0.01)
+      .map((o) => ({ o, d: Math.hypot(o.x - f.x, o.y - f.y) })).sort((a, b) => a.d - b.d);
+    if (!tankers.length) return '';
+    const coming = tankers.filter(({ o }) => o.waypoints && o.waypoints.length && o.waypoints[0].fleetId === f.id);
+    const turns = (o, d) => Math.max(1, Math.ceil(d / (o.stats.idealWarp * o.stats.idealWarp)));
+    return `<h4>Send a tanker</h4>${coming.length ? `<p style="font-size:12px" class="good">⛽ On the way: ${coming.map(({ o, d }) => `${esc(o.name)} (~${turns(o, d)} turn${turns(o, d) > 1 ? 's' : ''})`).join(', ')}</p>` : ''}
+      <div class="row"><select id="tk-fleet">${tankers.map(({ o, d }) => `<option value="${o.id}">${esc(o.name)} (${fmt(o.fuel)} mg, ${d.toFixed(0)} ly, ~${turns(o, d)} turn${turns(o, d) > 1 ? 's' : ''})</option>`).join('')}</select>
+      <button id="tk-go" class="small">⛽ Send</button></div>
+      <p class="muted" style="font-size:12px">Replaces the tanker's orders. It flies to this fleet, following it if it moves, and tops it up when they meet, keeping enough fuel to get home. Tip: with the tanker selected, Shift+click this fleet on the map.</p>`;
+  }
+
   // interceptHtml offers our armed fleets to chase a foreign fleet.
   interceptHtml(f) {
     const mine = this.view.fleets.filter((o) => o.own && o.stats && o.stats.damage > 0)
@@ -1183,6 +1209,7 @@ class GameUI {
     } else if (f.scrapNote && f.planetId >= 0) {
       h += `<p class="muted" style="font-size:12px">Scrap: ${esc(f.scrapNote)}.</p>`;
     }
+    h += this.tankerHtml(f);
     // Merge.
     const others = v.fleets.filter((o) => o.own && o.id !== f.id && Math.hypot(o.x - f.x, o.y - f.y) < 0.01);
     if (others.length) {
@@ -1230,6 +1257,11 @@ class GameUI {
       if (r) { this.sel = { type: 'fleet', id: r.fleetId }; this.renderPanel(); this.draw(); }
     }));
     $$('[data-givefuel]', el).forEach((b) => (b.onclick = () => this.act('POST', `/fleets/${f.id}/refuel`, { target: +b.dataset.givefuel }, 'Fuel transferred')));
+    if ($('#tk-go', el)) $('#tk-go', el).onclick = () => {
+      const o = this.fleet(+$('#tk-fleet', el).value);
+      if (!o) return;
+      this.act('PUT', `/fleets/${o.id}/waypoints`, { waypoints: [{ x: f.x, y: f.y, planetId: -1, warp: o.stats.idealWarp, task: '', fleetId: f.id }] }, `${o.name} is on its way to ${f.name}`);
+    };
     $$('[data-takefuel]', el).forEach((b) => (b.onclick = () => this.act('POST', `/fleets/${b.dataset.takefuel}/refuel`, { target: f.id }, 'Fuel transferred')));
     $$('[data-refit]', el).forEach((b) => (b.onclick = () => {
       const o = f.refitOptions[+b.dataset.refit];

@@ -68,7 +68,7 @@ type FleetView struct {
 	Mass         int               `json:"mass"`
 	Own          bool              `json:"own"`
 	Cargo        *Cargo            `json:"cargo,omitempty"`
-	Fuel         float64           `json:"fuel,omitempty"`
+	Fuel         *float64          `json:"fuel,omitempty"` // our fleets only; sent even when empty
 	Stats        *FleetStats       `json:"stats,omitempty"`
 	Waypoints    []Waypoint        `json:"waypoints,omitempty"`
 	PlanetID     int               `json:"planetId"`
@@ -381,7 +381,8 @@ func (g *Game) ViewFor(p *Player) GameView {
 			fv.Name = f.Name
 			c := f.Cargo
 			fv.Cargo = &c
-			fv.Fuel = f.Fuel
+			fuel := f.Fuel
+			fv.Fuel = &fuel
 			fv.Stats = &fs
 			fv.Waypoints = f.Waypoints
 			fv.Repeat = f.Repeat

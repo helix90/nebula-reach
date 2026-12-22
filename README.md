@@ -166,7 +166,12 @@ JavaScript client, and it runs on Fly.io.
   the Fuel Transfer Boom part (Propulsion 2, fits any hull) can refuel other fleets.
   - Every empire starts with a Tanker design.
   - At the end of each turn, a tanker tops up your other fleets at the same
-    location. It keeps enough fuel to get back to your nearest planet.
+    location. It keeps enough fuel to get back to your nearest planet, and sends a
+    message when that reserve stops it from helping.
+  - **To meet a fleet in space**, open the fleet that needs fuel and use **Send a
+    tanker**, or select the tanker and Shift+click (or add a waypoint on) your other
+    fleet on the map. The tanker follows that fleet, even while it drifts, and the
+    order ends when they meet; it refuels the fleet at the end of that turn.
   - The ⛽ Refuel / Take fuel buttons move fuel by hand, including the tanker's
     reserve.
   - Send a tanker along with a fleet on the same waypoints, or merge it in, to

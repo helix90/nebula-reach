@@ -2320,3 +2320,68 @@ func TestRaceRebalanceMigrates(t *testing.T) {
 		t.Fatalf("non-stock growth changed to %v", tha.Race.Growth)
 	}
 }
+
+func TestTankerMeetsDriftingFleet(t *testing.T) {
+	g := newTestGame(t, 1, 0, "small")
+	p := g.Players[0]
+	tanker, warship := p.designByName("Tanker"), p.designByName("Picket")
+	var home *Planet
+	for _, pl := range g.Planets {
+		if pl.Owner == p.ID && pl.Homeworld {
+			home = pl
+		}
+	}
+	// A fleet out of fuel 60 ly out, drifting at warp 1 back toward home.
+	wf := g.newFleet(p.ID, "Stranded", home.X+60, home.Y)
+	wf.Stacks = []Stack{{DesignID: warship.ID, Count: 1}}
+	wf.Waypoints = []Waypoint{{X: home.X, Y: home.Y, PlanetID: home.ID, Warp: 4}}
+	tk := g.newFleet(p.ID, "Tanker", home.X, home.Y)
+	tk.Stacks = []Stack{{DesignID: tanker.ID, Count: 1}}
+	tk.Fuel = float64(tanker.Stats().Fuel)
+	// Ordered to meet our own fleet, the tanker follows it, not the spot.
+	if err := g.SetWaypoints(p, tk.ID, []Waypoint{{X: wf.X, Y: wf.Y, PlanetID: -1, Warp: 5, FleetID: wf.ID}}); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 6 && wf.Fuel == 0; i++ {
+		g.moveFleets()
+		g.arrivalTasks()
+		g.refuel()
+	}
+	if wf.Fuel <= 0 {
+		t.Fatalf("tanker never refuelled the drifting fleet: tanker at (%.1f,%.1f) fleet at (%.1f,%.1f)", tk.X, tk.Y, wf.X, wf.Y)
+	}
+	if len(tk.Waypoints) != 0 {
+		t.Errorf("meeting should end the tanker's order: %v", tk.Waypoints)
+	}
+	// A tanker with nothing to spare says so.
+	tk.Fuel, wf.Fuel = 1, 0
+	n := len(p.Messages)
+	g.tankerRefuel()
+	found := false
+	for _, m := range p.Messages[n:] {
+		if strings.Contains(m, "can't spare fuel") {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("no message when the tanker kept its reserve: %v", p.Messages[n:])
+	}
+}
+
+func TestViewSendsEmptyFuel(t *testing.T) {
+	g := newTestGame(t, 1, 0, "tiny")
+	p := g.Players[0]
+	f := g.newFleet(p.ID, "Dry", 10, 10)
+	f.Stacks = []Stack{{DesignID: p.designByName("Picket").ID, Count: 1}}
+	f.Fuel = 0
+	for _, fv := range g.ViewFor(p).Fleets {
+		if fv.ID == f.ID {
+			b, _ := json.Marshal(fv)
+			if !strings.Contains(string(b), `"fuel":0`) {
+				t.Fatalf("an empty fleet's fuel is missing from the view: %s", b)
+			}
+			return
+		}
+	}
+	t.Fatal("fleet not in view")
+}

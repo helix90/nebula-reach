@@ -214,6 +214,12 @@ func (g *Game) chase(chasers []*Fleet, starts map[*Fleet][2]float64) {
 			g.spendLeg(f, wp, warp, dist(f.X, f.Y, mx, my))
 			f.X, f.Y = mx, my
 			wp.X, wp.Y = mx, my
+			if t.Owner == f.Owner {
+				// Meeting a fleet of ours ends the order; tankers top it up
+				// at the end of the turn.
+				f.Waypoints = f.Waypoints[1:]
+				owner.Message(fmt.Sprintf("%s met up with %s.", f.Name, t.Name))
+			}
 			continue
 		}
 		// Not in reach this turn: lead the target along its course.
@@ -328,13 +334,12 @@ func (g *Game) tankerRefuel() {
 		if !ts.Tanker || t.Fuel <= 0 {
 			continue
 		}
-		avail := t.Fuel - g.homeReserve(t, ts)
-		if avail <= 0.5 {
-			continue
-		}
+		reserve := g.homeReserve(t, ts)
+		avail := t.Fuel - reserve
 		given, n := 0.0, 0
+		short := ""
 		for _, r := range g.Fleets {
-			if r == t || r.Owner != t.Owner || dist(r.X, r.Y, t.X, t.Y) > 0.01 || avail <= 0.5 {
+			if r == t || r.Owner != t.Owner || dist(r.X, r.Y, t.X, t.Y) > 0.01 {
 				continue
 			}
 			rs := g.FleetStats(r)
@@ -342,6 +347,12 @@ func (g *Game) tankerRefuel() {
 				continue
 			}
 			want := float64(rs.FuelCap) - r.Fuel
+			if avail <= 0.5 {
+				if !rs.Tanker && want >= 0.5 && short == "" {
+					short = r.Name
+				}
+				continue
+			}
 			if rs.Tanker {
 				// Tankers don't trade loads back and forth, but a stranded one
 				// gets enough to make it home.
@@ -359,6 +370,10 @@ func (g *Game) tankerRefuel() {
 		}
 		if n > 0 {
 			g.Players[t.Owner].Message(fmt.Sprintf("%s refuelled %d fleet%s with %.0f mg of fuel (%.0f mg left).", t.Name, n, plural(n), given, t.Fuel))
+		}
+		if short != "" {
+			g.Players[t.Owner].Message(fmt.Sprintf("%s can't spare fuel for %s: it is keeping its %.0f mg to get home. Use ⛽ Refuel in its fleet panel to give it anyway.",
+				t.Name, short, math.Min(t.Fuel, reserve)))
 		}
 	}
 }
