@@ -238,19 +238,19 @@ var Components = []Component{
 	{ID: "ion", Name: "Ion Thruster", Kind: KindEngine, Mass: 6, Cost: 5, Minerals: Minerals{3, 0, 1}, Req: Requirement{FieldPropulsion, 0}, IdealWarp: 5, MaxWarp: 7, FuelEff: 100},
 	{ID: "fusion", Name: "Fusion Coil Drive", Kind: KindEngine, Parents: []string{"ion"}, Mass: 8, Cost: 10, Minerals: Minerals{5, 0, 2}, Req: Requirement{FieldPropulsion, 3}, IdealWarp: 6, MaxWarp: 8, FuelEff: 85},
 	{ID: "vector", Name: "Vector Thrusters", Kind: KindEngine, Parents: []string{"ion"}, Mass: 9, Cost: 10, Minerals: Minerals{6, 0, 2}, Req: Requirement{FieldPropulsion, 3}, IdealWarp: 5, MaxWarp: 7, BattleSpeed: 1.5, FuelEff: 110},
-	{ID: "antimatter", Name: "Antimatter Drive", Kind: KindEngine, Parents: []string{"fusion"}, Mass: 10, Cost: 18, Minerals: Minerals{8, 0, 4}, Req: Requirement{FieldPropulsion, 6}, IdealWarp: 7, MaxWarp: 9, FuelEff: 70},
-	{ID: "gimbal", Name: "Gimbal Drive", Kind: KindEngine, Parents: []string{"vector", "antimatter"}, Mass: 11, Cost: 22, Minerals: Minerals{9, 1, 4}, Req: Requirement{FieldPropulsion, 8}, IdealWarp: 7, MaxWarp: 9, BattleSpeed: 2.5, FuelEff: 80},
-	{ID: "tachyon", Name: "Tachyon Sail", Kind: KindEngine, Parents: []string{"antimatter"}, Mass: 10, Cost: 30, Minerals: Minerals{10, 2, 6}, Req: Requirement{FieldPropulsion, 10}, IdealWarp: 8, MaxWarp: 10, FuelEff: 60},
-	{ID: "fold", Name: "Fold Drive", Kind: KindEngine, Parents: []string{"tachyon"}, Mass: 12, Cost: 50, Minerals: Minerals{12, 6, 10}, Req: Requirement{FieldPropulsion, 15}, IdealWarp: 10, MaxWarp: 10, BattleSpeed: 1, FuelEff: 50},
+	{ID: "antimatter", Name: "Antimatter Drive", Kind: KindEngine, Parents: []string{"fusion"}, Mass: 10, Cost: 14, Minerals: Minerals{8, 0, 4}, Req: Requirement{FieldPropulsion, 6}, IdealWarp: 7, MaxWarp: 9, FuelEff: 70},
+	{ID: "gimbal", Name: "Gimbal Drive", Kind: KindEngine, Parents: []string{"vector", "antimatter"}, Mass: 11, Cost: 10, Minerals: Minerals{9, 1, 4}, Req: Requirement{FieldPropulsion, 8}, IdealWarp: 7, MaxWarp: 9, BattleSpeed: 2.5, FuelEff: 80},
+	{ID: "tachyon", Name: "Tachyon Sail", Kind: KindEngine, Parents: []string{"antimatter"}, Mass: 10, Cost: 22, Minerals: Minerals{10, 2, 6}, Req: Requirement{FieldPropulsion, 10}, IdealWarp: 8, MaxWarp: 10, FuelEff: 60},
+	{ID: "fold", Name: "Fold Drive", Kind: KindEngine, Parents: []string{"tachyon"}, Mass: 12, Cost: 38, Minerals: Minerals{12, 6, 10}, Req: Requirement{FieldPropulsion, 15}, IdealWarp: 10, MaxWarp: 10, BattleSpeed: 1, FuelEff: 50},
 
 	// Ramscoops: no fuel at all, but one warp slower than the fueled drive of
 	// the same tier.
 	// ion ── ionscoop ── fusionscoop ── antiscoop ── tachyscoop ── foldscoop
 	{ID: "ionscoop", Name: "Ion Ramscoop", Kind: KindEngine, Ramscoop: true, Parents: []string{"ion"}, Mass: 8, Cost: 8, Minerals: Minerals{4, 0, 2}, Req: Requirement{FieldPropulsion, 1}, IdealWarp: 4, MaxWarp: 6},
-	{ID: "fusionscoop", Name: "Fusion Ramscoop", Kind: KindEngine, Ramscoop: true, Parents: []string{"ionscoop"}, Mass: 10, Cost: 14, Minerals: Minerals{6, 0, 3}, Req: Requirement{FieldPropulsion, 4}, IdealWarp: 5, MaxWarp: 7},
-	{ID: "antiscoop", Name: "Antimatter Ramscoop", Kind: KindEngine, Ramscoop: true, Parents: []string{"fusionscoop"}, Mass: 12, Cost: 24, Minerals: Minerals{9, 0, 5}, Req: Requirement{FieldPropulsion, 7}, IdealWarp: 6, MaxWarp: 8},
-	{ID: "tachyscoop", Name: "Tachyon Ramscoop", Kind: KindEngine, Ramscoop: true, Parents: []string{"antiscoop"}, Mass: 12, Cost: 38, Minerals: Minerals{11, 2, 7}, Req: Requirement{FieldPropulsion, 11}, IdealWarp: 7, MaxWarp: 9},
-	{ID: "foldscoop", Name: "Fold Ramscoop", Kind: KindEngine, Ramscoop: true, Parents: []string{"tachyscoop"}, Mass: 14, Cost: 60, Minerals: Minerals{13, 6, 11}, Req: Requirement{FieldPropulsion, 16}, IdealWarp: 9, MaxWarp: 9, BattleSpeed: 1},
+	{ID: "fusionscoop", Name: "Fusion Ramscoop", Kind: KindEngine, Ramscoop: true, Parents: []string{"ionscoop"}, Mass: 10, Cost: 11, Minerals: Minerals{6, 0, 3}, Req: Requirement{FieldPropulsion, 4}, IdealWarp: 5, MaxWarp: 7},
+	{ID: "antiscoop", Name: "Antimatter Ramscoop", Kind: KindEngine, Ramscoop: true, Parents: []string{"fusionscoop"}, Mass: 12, Cost: 18, Minerals: Minerals{9, 0, 5}, Req: Requirement{FieldPropulsion, 7}, IdealWarp: 6, MaxWarp: 8},
+	{ID: "tachyscoop", Name: "Tachyon Ramscoop", Kind: KindEngine, Ramscoop: true, Parents: []string{"antiscoop"}, Mass: 12, Cost: 28, Minerals: Minerals{11, 2, 7}, Req: Requirement{FieldPropulsion, 11}, IdealWarp: 7, MaxWarp: 9},
+	{ID: "foldscoop", Name: "Fold Ramscoop", Kind: KindEngine, Ramscoop: true, Parents: []string{"tachyscoop"}, Mass: 14, Cost: 45, Minerals: Minerals{13, 6, 11}, Req: Requirement{FieldPropulsion, 16}, IdealWarp: 9, MaxWarp: 9, BattleSpeed: 1},
 
 	// ---- Weapons ----
 	// Beams:    pulse ─┬─ heavylaser ── plasma ── nova        (short range, hard hitting)

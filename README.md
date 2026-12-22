@@ -318,6 +318,11 @@ JavaScript client, and it runs on Fly.io.
   points of each other. Heavy armor is cheap but slows ships down; light armor
   costs more and keeps them fast. Pool shields (Barrier, Phase) soak a big first
   volley; regenerating ones (Reflex, Flux) win long fights.
+  Engines trade battle speed against travel: Vector Thrusters (and later the
+  Gimbal Drive) win fights, Fusion, Antimatter and Tachyon drives cross the map
+  faster and further on a tank, and ramscoops never need fuel but cost the most
+  for what they do in battle. Battle speed has diminishing returns: past about
+  2.5, extra speed adds little.
 
   Shields are a pool shared by the whole stack, and some shields regenerate each
   round. Ships that outrange their enemy keep their distance and fire from beyond its
