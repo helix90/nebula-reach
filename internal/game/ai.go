@@ -545,8 +545,22 @@ func (g *Game) aiFleets(p *Player) {
 }
 
 // aiCanReach reports whether a fleet has the fuel to fly to (x, y) at its
-// efficient warp and, with andBack, on to its owner's nearest planet.
+// efficient warp and, with andBack, on to its owner's nearest base. Round
+// trips keep a margin, since the base can be lost or the last leg run long.
 func (g *Game) aiCanReach(f *Fleet, fs FleetStats, x, y float64, andBack bool) bool {
+	if !andBack {
+		return g.aiFuelFor(f, fs, x, y, false, 1)
+	}
+	return g.aiFuelFor(f, fs, x, y, true, aiFuelMargin)
+}
+
+// aiFuelMargin is the spare fuel, as a multiple of the need, that a fleet
+// sets out with on a round trip.
+const aiFuelMargin = 1.1
+
+// aiFuelFor reports whether a fleet's fuel covers margin times the trip to
+// (x, y), and with andBack on to the nearest base from there.
+func (g *Game) aiFuelFor(f *Fleet, fs FleetStats, x, y float64, andBack bool, margin float64) bool {
 	if fs.Ramscoop {
 		return true
 	}
@@ -556,7 +570,7 @@ func (g *Game) aiCanReach(f *Fleet, fs FleetStats, x, y float64, andBack bool) b
 			d += dist(x, y, home.X, home.Y)
 		}
 	}
-	return fs.FuelUse[fs.IdealWarp]*d <= f.Fuel
+	return fs.FuelUse[fs.IdealWarp]*d*margin <= f.Fuel
 }
 
 // aiNearestOwn returns the player's planet closest to (x, y).

@@ -403,6 +403,9 @@ JavaScript client, and it runs on Fly.io.
   - Scouts only explore worlds they can get back from, and colony ships only target
     worlds they can reach.
   - Attack fleets bring a tanker when their target is out of round-trip range.
+  - Attack fleets set out with 10% spare fuel for the round trip, and turn back
+    while home is still in reach if the trip stops fitting their tanks (the world
+    they meant to return to or defend fell, or the trip ran long).
   - Fleets that run low on fuel turn for the nearest friendly world, drifting if
     they must, and a tanker flies out to meet them on the way, then returns home to
     refill.

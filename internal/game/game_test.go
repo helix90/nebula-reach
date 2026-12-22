@@ -2391,3 +2391,37 @@ func TestViewSendsEmptyFuel(t *testing.T) {
 	}
 	t.Fatal("fleet not in view")
 }
+
+func TestAIFleetTurnsBackWhenFuelRunsShort(t *testing.T) {
+	g := newTestGame(t, 0, 2, "small")
+	p := g.Players[0]
+	g.aiDesigns(p)
+	home := g.aiNearestOwn(p, 0, 0)
+	var target *Planet
+	for _, pl := range g.Planets {
+		if pl.Owner == 1 {
+			target = pl
+		}
+	}
+	wf := g.newFleet(p.ID, "Strike", home.X, home.Y)
+	wf.Stacks = []Stack{{DesignID: p.designByName("AI Warship").ID, Count: 3}}
+	fs := g.FleetStats(wf)
+	use := fs.FuelUse[fs.IdealWarp]
+	// Halfway out, with fuel for the target but not the trip back.
+	wf.X, wf.Y = (home.X+target.X)/2, (home.Y+target.Y)/2
+	d := dist(wf.X, wf.Y, target.X, target.Y)
+	wf.Fuel = use * d * 1.2
+	wf.Waypoints = []Waypoint{{X: target.X, Y: target.Y, PlanetID: target.ID, Warp: fs.IdealWarp}}
+	p.Intel[target.ID] = &PlanetIntel{Turn: g.Turn, Owner: 1}
+	g.aiWarships(p, home, []*Fleet{wf})
+	if n := len(wf.Waypoints); n == 0 || wf.Waypoints[n-1].PlanetID == target.ID {
+		t.Fatalf("a fleet without fuel to get back should turn for home: %v", wf.Waypoints)
+	}
+	// With plenty of fuel it presses on.
+	wf.Fuel = use * 10 * d
+	wf.Waypoints = []Waypoint{{X: target.X, Y: target.Y, PlanetID: target.ID, Warp: fs.IdealWarp}}
+	g.aiWarships(p, home, []*Fleet{wf})
+	if n := len(wf.Waypoints); n == 0 || wf.Waypoints[n-1].PlanetID != target.ID {
+		t.Errorf("a fully fuelled fleet should keep going: %v", wf.Waypoints)
+	}
+}

@@ -150,7 +150,10 @@ func (g *Game) aiWarships(p *Player, home *Planet, warFleets []*Fleet) {
 		// to be much stronger than expected.
 		if n := len(f.Waypoints); n > 0 {
 			if t := g.Planet(f.Waypoints[n-1].PlanetID); t != nil && t.Owner >= 0 && t.Owner != p.ID {
-				if mine.power() < g.aiTargetStrength(p, t, enemies).power() {
+				// Also turn back while home is still in reach if the trip
+				// there and back no longer fits the tanks: the world we meant
+				// to return to (or defend) fell, or the trip ran long.
+				if mine.power() < g.aiTargetStrength(p, t, enemies).power() || !g.aiFuelFor(f, fs, t.X, t.Y, true, 1) {
 					g.aiRetreat(p, f, fs)
 				}
 			}
