@@ -826,7 +826,7 @@ class GameUI {
       ${g.own ? 'Our fleets' : `${esc(owner.name)} fleets`} ${where}</h3>
       <p class="muted">${g.fleets.length} fleets, ${g.fleets.some((f) => f.contact) ? 'at least ' : ''}${fmt(g.ships)} ships${g.own ? ` (${armed} armed)` : ''}. Click one to select it.</p>
       <table class="grid"><tr><th>Fleet</th><th>Ships</th>${g.own ? '<th>Orders</th>' : '<th>Movement</th>'}</tr>
-      ${g.fleets.map((f) => `<tr class="clickable" data-pick="${f.id}"><td>${esc(f.name)}${f.contact ? ' <span class="muted">(contact)</span>' : ''}</td><td>${f.contact ? f.shipsApprox : f.ships}</td>${g.own ? `<td class="muted" style="font-size:12px">${f.waypoints && f.waypoints.length ? (f.waypoints[0].fleetId ? this.wpName(f.waypoints[0]) : `→ ${esc(f.waypoints[f.waypoints.length - 1].planetId >= 0 ? this.planet(f.waypoints[f.waypoints.length - 1].planetId).name : 'deep space')}${f.repeat ? ' ↻' : ''}`) : 'holding'}</td>` : `<td class="muted" style="font-size:12px">${this.heading(f)}</td>`}</tr>`).join('')}</table>`;
+      ${g.fleets.map((f) => `<tr class="clickable" data-pick="${f.id}"><td>${esc(f.name)}${f.contact ? ` <span class="muted">(${f.scannedTurn ? `tracked, scanned turn ${f.scannedTurn}` : 'contact'})</span>` : ''}</td><td>${f.contact ? f.shipsApprox : f.ships}</td>${g.own ? `<td class="muted" style="font-size:12px">${f.waypoints && f.waypoints.length ? (f.waypoints[0].fleetId ? this.wpName(f.waypoints[0]) : `→ ${esc(f.waypoints[f.waypoints.length - 1].planetId >= 0 ? this.planet(f.waypoints[f.waypoints.length - 1].planetId).name : 'deep space')}${f.repeat ? ' ↻' : ''}`) : 'holding'}</td>` : `<td class="muted" style="font-size:12px">${this.heading(f)}</td>`}</tr>`).join('')}</table>`;
     const lead = g.fleets.reduce((x, y) => (y.ships > x.ships ? y : x));
     if (g.own) h += `<p><button id="g-merge" class="primary">Merge all ${g.fleets.length} into ${esc(lead.name)}</button></p>`;
     el.innerHTML = h;
@@ -1094,8 +1094,12 @@ class GameUI {
       h += `<p>${this.heading(f)}</p>
         <table class="kv"><tr><td>Owner</td><td><span style="color:${owner.color}">${esc(owner.name)}</span></td></tr>
         <tr><td>Size</td><td>${f.shipsApprox} ship${f.shipsApprox === '1' ? '' : 's'}</td></tr>
-        <tr><td>Ships</td><td class="muted">Unknown</td></tr></table>
-        <p class="muted" style="font-size:12px">📡 A contact: detected beyond scanner range, so only its owner, rough size and heading are known. Bring a scanner within range to identify its ships.</p>`;
+        ${f.scannedTurn ? '' : '<tr><td>Ships</td><td class="muted">Unknown</td></tr>'}</table>
+        ${f.scannedTurn ? `<h4>Ships <span class="muted" style="font-size:12px;text-transform:none;letter-spacing:0">as last scanned, turn ${f.scannedTurn}</span></h4>
+        <table class="grid">${(f.stacks || []).map((s) => `<tr><td>${esc(s.name)}</td><td>× ${s.count}</td></tr>`).join('')}</table>
+        <p class="muted" style="font-size:12px">Mass ${fmt(f.mass)} kT then.${f.resized ? ' <span class="bad">Its size has changed since: ships have joined or left.</span>' : ''}</p>
+        <p class="muted" style="font-size:12px">📡 Tracked since we last scanned it: now beyond scanner range but still detected, so its heading and rough size stay current. Its ships are remembered for as long as it stays detected.</p>`
+        : '<p class="muted" style="font-size:12px">📡 A contact: detected beyond scanner range, so only its owner, rough size and heading are known. Bring a scanner within range to identify its ships. Once scanned, its ships are remembered for as long as it stays detected.</p>'}`;
       h += this.interceptHtml(f);
       el.innerHTML = h;
       this.bindPlanetLinks(el);

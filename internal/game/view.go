@@ -90,6 +90,10 @@ type FleetView struct {
 	// low end of ShipsApprox, and its ships are unknown.
 	Contact     bool   `json:"contact,omitempty"`
 	ShipsApprox string `json:"shipsApprox,omitempty"`
+	// A contact we scanned earlier and have tracked since: Stacks and Mass
+	// are as of ScannedTurn. Resized means its rough size has changed since.
+	ScannedTurn int  `json:"scannedTurn,omitempty"`
+	Resized     bool `json:"resized,omitempty"`
 }
 
 type DesignView struct {
@@ -358,24 +362,28 @@ func (g *Game) ViewFor(p *Player) GameView {
 			fv.Contact = true
 			fv.ShipsApprox, fv.Ships = ShipsEstimate(f.ShipCount())
 			fv.Name = g.FleetLabel(f, p.ID)
+			if mem := p.FleetIntel[f.ID]; mem != nil {
+				fv.Stacks, fv.Mass, fv.ScannedTurn = mem.Stacks, mem.Mass, mem.Turn
+				was, _ := ShipsEstimate(mem.Ships)
+				fv.Resized = was != fv.ShipsApprox
+			}
 			v.Fleets = append(v.Fleets, fv)
 			continue
 		}
 		fs := g.FleetStats(f)
 		fv.Mass = fs.Mass
-		for _, s := range f.Stacks {
-			d := owner.Design(s.DesignID)
-			sv := StackView{Count: s.Count}
-			if d != nil {
-				sv.Hull = HullByID(d.Hull).Name
-				if own {
+		if own {
+			for _, s := range f.Stacks {
+				sv := StackView{Count: s.Count}
+				if d := owner.Design(s.DesignID); d != nil {
+					sv.Hull = HullByID(d.Hull).Name
 					sv.DesignID, sv.Name = d.ID, d.Name
 					sv.Damage, sv.Wear, sv.ShipArmor = s.TotalDamage(), s.Wear, d.Stats().Armor
-				} else {
-					sv.Name = sv.Hull
 				}
+				fv.Stacks = append(fv.Stacks, sv)
 			}
-			fv.Stacks = append(fv.Stacks, sv)
+		} else {
+			fv.Stacks = g.foreignStacks(f)
 		}
 		if own {
 			fv.Name = f.Name
@@ -413,6 +421,21 @@ func (g *Game) ViewFor(p *Player) GameView {
 		v.Fleets = append(v.Fleets, fv)
 	}
 	return v
+}
+
+// foreignStacks is what scanning a foreign fleet shows: hulls and counts.
+func (g *Game) foreignStacks(f *Fleet) []StackView {
+	owner := g.Players[f.Owner]
+	var out []StackView
+	for _, s := range f.Stacks {
+		sv := StackView{Count: s.Count}
+		if d := owner.Design(s.DesignID); d != nil {
+			sv.Hull = HullByID(d.Hull).Name
+			sv.Name = sv.Hull
+		}
+		out = append(out, sv)
+	}
+	return out
 }
 
 // AIStyleInfo describes an AI strategy for players choosing one.

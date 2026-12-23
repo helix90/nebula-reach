@@ -284,6 +284,9 @@ JavaScript client, and it runs on Fly.io.
   counts and mass. Out to twice that range (the dashed outer ring) fleets are only
   **contacts**: drawn as hollow markers with their owner, a rough size ("5–9 ships")
   and heading, but no ship details. Planets and stations still need a full scan.
+  A fleet you have scanned stays identified while it remains detected: its panel
+  shows its ships as last scanned (with the turn), and flags it if its rough size
+  has changed since. Once it slips out of detection, it is forgotten.
   AI empires only act on fleets they have fully scanned.
 - **Stealth.** Cloaks (Electronics) shrink enemy scanner ranges against a ship. Every
   scanner sees and detects a cloaked ship only at a fraction of its usual range:

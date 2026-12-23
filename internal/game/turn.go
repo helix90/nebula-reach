@@ -1329,6 +1329,21 @@ func (g *Game) updateIntel() {
 					Conc: pl.Conc, Surface: pl.Surface, Mines: pl.Mines, Factories: pl.Factories, Defenses: pl.Defenses}
 			}
 		}
+		// Foreign fleets: remember a scan for as long as the fleet stays
+		// detected; forget it once it slips out of detection or is gone.
+		known := map[int]*FleetIntel{}
+		for _, f := range g.Fleets {
+			if f.Owner == p.ID || f.ShipCount() == 0 {
+				continue
+			}
+			switch scanned, detected := g.fleetSeen(p, sc, f); {
+			case scanned:
+				known[f.ID] = &FleetIntel{Turn: g.Turn, Stacks: g.foreignStacks(f), Ships: f.ShipCount(), Mass: g.FleetStats(f).Mass}
+			case detected && p.FleetIntel[f.ID] != nil:
+				known[f.ID] = p.FleetIntel[f.ID]
+			}
+		}
+		p.FleetIntel = known
 	}
 }
 

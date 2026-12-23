@@ -2425,3 +2425,59 @@ func TestAIFleetTurnsBackWhenFuelRunsShort(t *testing.T) {
 		t.Errorf("a fully fuelled fleet should keep going: %v", wf.Waypoints)
 	}
 }
+
+func TestTrackedContactsRememberTheirShips(t *testing.T) {
+	g := newTestGame(t, 2, 0, "small")
+	me, foe := g.Players[0], g.Players[1]
+	g.Fleets = nil
+	var home *Planet
+	for _, pl := range g.Planets {
+		if pl.Owner == me.ID && pl.Homeworld {
+			home = pl
+		}
+	}
+	// Our only scanner is a scout parked in deep space well away from home.
+	sx, sy := home.X, home.Y+200
+	scout := g.newFleet(me.ID, "Eye", sx, sy)
+	scout.Stacks = []Stack{{DesignID: me.designByName("Scout").ID, Count: 1}}
+	r := float64(g.FleetStats(scout).Scan)
+	foeFleet := g.newFleet(foe.ID, "Raiders", sx+r/2, sy)
+	foeFleet.Stacks = []Stack{{DesignID: foe.designByName("Picket").ID, Count: 3}}
+	find := func() *FleetView {
+		for _, fv := range g.ViewFor(me).Fleets {
+			if fv.ID == foeFleet.ID {
+				return &fv
+			}
+		}
+		return nil
+	}
+	if inRange(g.scanners(me), foeFleet.X, foeFleet.Y) == false {
+		t.Fatal("test setup: fleet should start in scanner range")
+	}
+	g.updateIntel()
+	scanTurn := g.Turn
+
+	// It moves out to long-range detection: still identified.
+	foeFleet.X = sx + r*1.5
+	g.Turn++
+	g.updateIntel()
+	fv := find()
+	if fv == nil || !fv.Contact || fv.ScannedTurn != scanTurn || len(fv.Stacks) != 1 || fv.Stacks[0].Count != 3 || fv.Resized {
+		t.Fatalf("tracked contact lost its ships: %+v", fv)
+	}
+	// Ships joining show up as a size change.
+	foeFleet.Stacks[0].Count = 30
+	g.Turn++
+	g.updateIntel()
+	if fv = find(); fv == nil || !fv.Resized || fv.Stacks[0].Count != 3 {
+		t.Errorf("a grown fleet should keep its old scan but flag the change: %+v", fv)
+	}
+	// Out of detection, then back as a contact: forgotten.
+	foeFleet.X = sx + r*5
+	g.Turn++
+	g.updateIntel()
+	foeFleet.X = sx + r*1.5
+	if fv = find(); fv == nil || fv.ScannedTurn != 0 || len(fv.Stacks) != 0 {
+		t.Errorf("a fleet that left detection should be unknown again: %+v", fv)
+	}
+}

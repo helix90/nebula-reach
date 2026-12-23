@@ -62,6 +62,14 @@ type Race struct {
 	SciMult    float64     `json:"sciMult"`
 }
 
+// FleetIntel is a foreign fleet as last scanned.
+type FleetIntel struct {
+	Turn   int         `json:"turn"`
+	Stacks []StackView `json:"stacks"`
+	Ships  int         `json:"ships"`
+	Mass   int         `json:"mass"`
+}
+
 type PlanetIntel struct {
 	Turn      int         `json:"turn"`
 	Owner     int         `json:"owner"`
@@ -97,6 +105,9 @@ type Player struct {
 	NextDesign      int                  `json:"nextDesign"`
 	Messages        []string             `json:"messages"`
 	Intel           map[int]*PlanetIntel `json:"intel"`
+	// FleetIntel remembers what foreign fleets were made of when last
+	// scanned, for as long as they stay detected.
+	FleetIntel map[int]*FleetIntel `json:"fleetIntel,omitempty"`
 	// Sighted holds the armed enemy fleets near our worlds at the end of the
 	// last turn, so each approach is reported once.
 	Sighted []int `json:"sighted,omitempty"`
