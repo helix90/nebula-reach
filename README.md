@@ -287,7 +287,8 @@ JavaScript client, and it runs on Fly.io.
   A fleet you have scanned stays identified while it remains detected: its panel
   shows its ships as last scanned (with the turn), and flags it if its rough size
   has changed since. Once it slips out of detection, it is forgotten.
-  AI empires only act on fleets they have fully scanned.
+  AI empires know what you would: fleets they scan, plus tracked contacts at their
+  strength as last scanned. Contacts they never scanned stay unknown to them.
 - **Stealth.** Cloaks (Electronics) shrink enemy scanner ranges against a ship. Every
   scanner sees and detects a cloaked ship only at a fraction of its usual range:
   - Cloaks: Shadow Weave 35% (Electronics 4), then the Phase Cloak 55% (9) and Void

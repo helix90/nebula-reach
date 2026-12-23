@@ -1338,7 +1338,9 @@ func (g *Game) updateIntel() {
 			}
 			switch scanned, detected := g.fleetSeen(p, sc, f); {
 			case scanned:
-				known[f.ID] = &FleetIntel{Turn: g.Turn, Stacks: g.foreignStacks(f), Ships: f.ShipCount(), Mass: g.FleetStats(f).Mass}
+				fs := g.FleetStats(f)
+				known[f.ID] = &FleetIntel{Turn: g.Turn, Stacks: g.foreignStacks(f), Ships: f.ShipCount(), Mass: fs.Mass,
+					Damage: fs.Damage, HP: fs.Armor + fs.Shield}
 			case detected && p.FleetIntel[f.ID] != nil:
 				known[f.ID] = p.FleetIntel[f.ID]
 			}
@@ -1853,7 +1855,12 @@ func (g *Game) reportSightings() {
 			was[id] = true
 		}
 		var now []int
-		for _, f := range g.aiVisibleEnemies(p) {
+		sc := g.scanners(p)
+		for _, e := range g.aiVisibleEnemies(p) {
+			f := e.Fleet
+			if scanned, _ := g.fleetSeen(p, sc, f); !scanned {
+				continue // tracked contacts get the contact warning instead
+			}
 			pl := g.aiNearestOwn(p, f.X, f.Y)
 			if pl == nil {
 				continue

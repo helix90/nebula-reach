@@ -68,6 +68,9 @@ type FleetIntel struct {
 	Stacks []StackView `json:"stacks"`
 	Ships  int         `json:"ships"`
 	Mass   int         `json:"mass"`
+	// Damage and HP as scanned, for the AI's strength estimates.
+	Damage int `json:"damage,omitempty"`
+	HP     int `json:"hp,omitempty"`
 }
 
 type PlanetIntel struct {

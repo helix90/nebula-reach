@@ -2481,3 +2481,42 @@ func TestTrackedContactsRememberTheirShips(t *testing.T) {
 		t.Errorf("a fleet that left detection should be unknown again: %+v", fv)
 	}
 }
+
+func TestAIUsesTrackedContacts(t *testing.T) {
+	g := newTestGame(t, 0, 2, "small")
+	me, foe := g.Players[0], g.Players[1]
+	g.aiDesigns(foe)
+	g.Fleets = nil
+	home := g.aiNearestOwn(me, 0, 0)
+	ship := foe.designByName("AI Warship")
+	// Put the raid just beyond our scanner range but inside detection.
+	sc := g.scanners(me)
+	x, y := home.X, home.Y
+	for inRange(sc, x, y) {
+		y += 1
+	}
+	y += 2
+	raid := g.newFleet(foe.ID, "Raid", x, y)
+	raid.Stacks = []Stack{{DesignID: ship.ID, Count: 2}}
+	if scanned, detected := g.fleetSeen(me, sc, raid); scanned || !detected {
+		t.Fatalf("test setup: raid should be a contact (scanned %v detected %v)", scanned, detected)
+	}
+	if dist(x, y, home.X, home.Y) > threatRange {
+		t.Skip("scanner range too long for this map to test a threat")
+	}
+	// An unscanned contact is not counted.
+	if got := g.aiVisibleEnemies(me); len(got) != 0 {
+		t.Fatalf("an unscanned contact should be unknown to the AI: %d", len(got))
+	}
+	// Scanned earlier, as 2 ships; it has since grown to 20.
+	fs := g.FleetStats(raid)
+	me.FleetIntel = map[int]*FleetIntel{raid.ID: {Turn: g.Turn, Ships: 2, Damage: fs.Damage, HP: fs.Armor + fs.Shield}}
+	raid.Stacks[0].Count = 20
+	got := g.aiVisibleEnemies(me)
+	if len(got) != 1 || got[0].str != fleetStrength(fs) {
+		t.Fatalf("a tracked contact should count at its scanned strength: %+v", got)
+	}
+	if th := g.aiThreats(me, got); len(th) == 0 {
+		t.Error("a tracked raid near our world should be a threat")
+	}
+}

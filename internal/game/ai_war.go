@@ -42,24 +42,41 @@ func (g *Game) stationStrength(st *Station) aiStrength {
 	return aiStrength{float64(ds.Damage) * w, float64(st.Armor + ds.Shield)}
 }
 
-// aiVisibleEnemies lists the armed enemy fleets p's scanners can see.
-func (g *Game) aiVisibleEnemies(p *Player) []*Fleet {
+// aiEnemy is an armed enemy fleet as the AI knows it: where it is now, and
+// how strong it was when last scanned.
+type aiEnemy struct {
+	*Fleet
+	str aiStrength
+}
+
+// aiVisibleEnemies lists the armed enemy fleets p knows of: those its
+// scanners see, and tracked contacts (scanned earlier and detected since)
+// at their strength as last scanned, just as a player sees them.
+func (g *Game) aiVisibleEnemies(p *Player) []aiEnemy {
 	sc := g.scanners(p)
-	var out []*Fleet
+	var out []aiEnemy
 	for _, f := range g.Fleets {
-		if scanned, _ := g.fleetSeen(p, sc, f); scanned && f.Owner != p.ID && g.FleetStats(f).Damage > 0 {
-			out = append(out, f)
+		if f.Owner == p.ID {
+			continue
+		}
+		scanned, detected := g.fleetSeen(p, sc, f)
+		if scanned {
+			if fs := g.FleetStats(f); fs.Damage > 0 {
+				out = append(out, aiEnemy{f, fleetStrength(fs)})
+			}
+		} else if mem := p.FleetIntel[f.ID]; detected && mem != nil && mem.Damage > 0 {
+			out = append(out, aiEnemy{f, aiStrength{float64(mem.Damage), float64(mem.HP)}})
 		}
 	}
 	return out
 }
 
-// aiNearStrength sums the visible enemy fleets within r of (x, y).
-func (g *Game) aiNearStrength(enemies []*Fleet, x, y, r float64) aiStrength {
+// aiNearStrength sums the known enemy fleets within r of (x, y).
+func (g *Game) aiNearStrength(enemies []aiEnemy, x, y, r float64) aiStrength {
 	var s aiStrength
-	for _, f := range enemies {
-		if dist(f.X, f.Y, x, y) <= r {
-			s = s.add(fleetStrength(g.FleetStats(f)))
+	for _, e := range enemies {
+		if dist(e.X, e.Y, x, y) <= r {
+			s = s.add(e.str)
 		}
 	}
 	return s
@@ -76,7 +93,7 @@ type aiThreat struct {
 
 // aiThreats lists our worlds with armed enemies close by, most valuable
 // first, so the fleet guards the core worlds before outlying colonies.
-func (g *Game) aiThreats(p *Player, enemies []*Fleet) []aiThreat {
+func (g *Game) aiThreats(p *Player, enemies []aiEnemy) []aiThreat {
 	if len(enemies) == 0 {
 		return nil
 	}
@@ -111,7 +128,7 @@ func findQueue(pl *Planet, kind string) *QueueItem {
 
 // aiTargetStrength estimates what a fleet attacking pl would face: its
 // batteries as last seen, plus any enemy fleets seen nearby.
-func (g *Game) aiTargetStrength(p *Player, pl *Planet, enemies []*Fleet) aiStrength {
+func (g *Game) aiTargetStrength(p *Player, pl *Planet, enemies []aiEnemy) aiStrength {
 	s := g.aiNearStrength(enemies, pl.X, pl.Y, 30)
 	if in := p.Intel[pl.ID]; in != nil && in.Owner >= 0 && in.Owner != p.ID {
 		s = s.add(defenseStrength(p, in.Defenses))
@@ -294,7 +311,7 @@ func (g *Game) aiRetreat(p *Player, f *Fleet, fs FleetStats) {
 // bringing a tanker if the nearest target is beyond its fuel range. Targets
 // are weighed by value, distance and how decisively the fleet outclasses
 // them; the persona sets how big an edge it wants.
-func (g *Game) aiLaunch(p *Player, f *Fleet, enemies []*Fleet) {
+func (g *Game) aiLaunch(p *Player, f *Fleet, enemies []aiEnemy) {
 	per := aiPersonaFor(p)
 	fs := g.FleetStats(f)
 	if fs.Ships < per.MinFleet {
