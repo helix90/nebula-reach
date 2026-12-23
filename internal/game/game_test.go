@@ -2520,3 +2520,39 @@ func TestAIUsesTrackedContacts(t *testing.T) {
 		t.Error("a tracked raid near our world should be a threat")
 	}
 }
+
+func TestDefendersHoldUnderTheirGuns(t *testing.T) {
+	gun := func() *combatant {
+		return &combatant{owner: 1, planet: &Planet{}, count: 5, start: 5, maxRange: 6.75,
+			weapons: []weaponGroup{{dmg: 10, rng: 6.75, perShip: 1}}}
+	}
+	ship := func(owner int, x, rng, speed float64) *combatant {
+		return &combatant{owner: owner, x: x, count: 3, start: 3, maxRange: rng, speed: speed,
+			weapons: []weaponGroup{{dmg: 10, rng: rng, perShip: 1}}}
+	}
+	// Short-range defenders face beam attackers (range 3) closing in: they
+	// stop where whatever can shoot them is still under the batteries.
+	def, att := ship(1, 0, 1, 2), ship(0, 6, 3, 2)
+	units := []*combatant{gun(), def, att}
+	for i := 0; i < 6; i++ {
+		x, y, _ := def.tactic(units)
+		def.x, def.y = x, y
+	}
+	if leash := 6.75 - 3; math.Hypot(def.x, def.y) > leash+1e-6 {
+		t.Errorf("defender left the guns' cover: %.2f from the planet, leash %.2f", math.Hypot(def.x, def.y), leash)
+	}
+	// A faster defender runs down slower attackers that outrange it.
+	fast := ship(1, 0, 1, 4)
+	units = []*combatant{gun(), fast, ship(0, 6, 3, 2)}
+	if x, _, _ := fast.tactic(units); x < 3.75 {
+		t.Errorf("a faster defender should charge outranging attackers, moved to %.2f", x)
+	}
+	// Once the batteries are gone, defenders fight freely.
+	g0 := gun()
+	g0.count = 0
+	free := ship(1, 0, 1, 2)
+	units = []*combatant{g0, free, ship(0, 6, 3, 2)}
+	if x, _, _ := free.tactic(units); x < 2-1e-9 {
+		t.Errorf("with the batteries destroyed the defender should advance, moved to %.2f", x)
+	}
+}

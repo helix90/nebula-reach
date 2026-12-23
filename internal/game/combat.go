@@ -521,8 +521,67 @@ func nearestEnemy(u *combatant, units []*combatant, within float64) *combatant {
 }
 
 // tactic returns where a unit wants to move this round, and whether it is
-// backing away from an armed enemy.
+// backing away from an armed enemy. Ships defending alongside their own
+// planet's batteries or station hold inside its umbrella (see anchor).
 func (u *combatant) tactic(units []*combatant) (float64, float64, bool) {
+	x, y, back := u.freeTactic(units)
+	a, leash := u.anchor(units)
+	if a == nil {
+		return x, y, back
+	}
+	if d := math.Hypot(x-a.x, y-a.y); d > leash {
+		// Stop at the edge of the umbrella, or, if pushed outside it, head
+		// back in at full speed.
+		if math.Hypot(u.x-a.x, u.y-a.y) <= leash+1e-9 {
+			x, y = a.x+(x-a.x)*leash/d, a.y+(y-a.y)*leash/d
+		} else if cd := math.Hypot(u.x-a.x, u.y-a.y); cd > 1e-9 {
+			f := math.Min(u.speed, cd-leash) / cd
+			x, y = u.x+(a.x-u.x)*f, u.y+(a.y-u.y)*f
+		}
+	}
+	return x, y, back
+}
+
+// anchor finds the planetary defenses or station that an armed ship should
+// fight under, and how far from it the ship may go: no further than keeps
+// both what it shoots at and whatever can shoot back inside the anchor's
+// range, so the heavier guns join every exchange. None while an armed enemy outranges the
+// anchor (holding would only let it shell us), once the anchor is
+// destroyed, when only unarmed enemies are left to run down, or when the
+// nearest threat outranges us but is slower: then we charge and run it down
+// rather than let it snipe from the edge of the guns' reach.
+func (u *combatant) anchor(units []*combatant) (*combatant, float64) {
+	if !u.armed() {
+		return nil, 0
+	}
+	var a, threat *combatant
+	enemyArmed, enemyRange := false, 0.0
+	for _, t := range units {
+		if !t.alive() || !t.armed() {
+			continue
+		}
+		if t.owner != u.owner {
+			enemyArmed = true
+			enemyRange = math.Max(enemyRange, t.maxRange)
+			if threat == nil || u.dist(t) < u.dist(threat) {
+				threat = t
+			}
+		} else if (t.planet != nil || t.station != nil) && (a == nil || t.maxRange > a.maxRange) {
+			a = t
+		}
+	}
+	if a == nil || !enemyArmed || enemyRange > a.maxRange+1e-9 {
+		return nil, 0
+	}
+	if threat.maxRange > u.maxRange+0.25 && u.speed > threat.speed+0.01 {
+		return nil, 0
+	}
+	return a, math.Max(0, a.maxRange-math.Max(u.maxRange, enemyRange))
+}
+
+// freeTactic is how an armed ship manoeuvres on its own: close to its range
+// of the nearest enemy, kiting anything it outranges.
+func (u *combatant) freeTactic(units []*combatant) (float64, float64, bool) {
 	var target, threat *combatant
 	td, thd := math.MaxFloat64, math.MaxFloat64
 	for _, t := range units {

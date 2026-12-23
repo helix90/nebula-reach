@@ -317,6 +317,15 @@ JavaScript client, and it runs on Fly.io.
   - **Missiles** can miss, but half their damage bypasses shields.
   - **Kinetics** are steady.
 
+  **Defenders fight under their guns.** Ships defending a world with batteries, or
+  alongside one of their own stations, hold where both what they shoot at and
+  whatever can shoot back are inside the batteries' (or station's) range, so the
+  heavier guns join every exchange. They break out to fight freely when the
+  batteries fall, when an attacker outranges the batteries (holding would only let
+  it shell them), when only unarmed ships are left to run down, or when they are
+  outranged by a slower attacker they can catch. In simulated defenses this helps
+  most early on, when batteries are short-ranged.
+
   Weapon stats were balanced with simulated fights between equal-cost fleets of
   the weapons available at the same tech level, with and without shields. No
   weapon wins every matchup decisively: the leader at each tier (Seeker or Rail
