@@ -25,12 +25,16 @@ JavaScript client, and it runs on Fly.io.
   | Umbrani | Shrouded: +20% stealth on every ship, +20% research | Veil Mantle: a 45% cloak from turn one |
 
   Most races have a base population growth rate of 7%. The Thalassi and Vhorr
-  grow at 6.5%, and the Ossuan Brood at 8.5%. The traits were balanced with
+  grow at 6.5%, and the Ossuan Brood at 8%. The traits were balanced with
   simulated AI games: on otherwise identical empires, no trait averages better
   than about 2.1 or worse than about 2.9 for its place among four.
 
   Every empire starts with a signature ship design that uses its unique part, and is
-  guaranteed two livable worlds near home. Biotech research widens every race's range.
+  guaranteed two livable worlds near home. Where the signature design is a straight
+  upgrade of a standard one, it replaces it: the Ossuan Brood Ship replaces the Colony
+  Ship (so the Brood start with a 50 kT colony ship), the Thalassi Tide Freighter the
+  Freighter, and the Lyrran Watcher and Ny'kesh Skimmer Scout the Scout (both start
+  with two of them). Warship signatures sit beside the standard Picket. Biotech research widens every race's range.
 - **Planets.** Colonists work factories (resources) and mines (three minerals:
   Ferrite, Silicor, Xenite). Each planet has a production queue: mines, factories,
   defenses, terraforming and ships. "Auto" items keep building up to the useful limit.

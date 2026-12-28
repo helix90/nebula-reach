@@ -668,7 +668,7 @@ func TestFasterWarshipsCatchFleeingShips(t *testing.T) {
 		}
 	}
 	home.Defenses = 10
-	scout := enemy.designByName("Scout")
+	scout := enemy.roleDesign("Scout")
 	run := func(engine string) (caught int) {
 		dd := p.addDesign("DD "+engine, "destroyer", engine, "pulse", "pulse", "pulse", "", "")
 		for seed := int64(0); seed < 20; seed++ {
@@ -701,7 +701,7 @@ func TestStationsRefuelFleets(t *testing.T) {
 		t.Fatal("need a plain outpost")
 	}
 	scout := g.newFleet(p.ID, "Scout", rock.X, rock.Y)
-	scout.Stacks = []Stack{{DesignID: p.designByName("Scout").ID, Count: 1}}
+	scout.Stacks = []Stack{{DesignID: p.roleDesign("Scout").ID, Count: 1}}
 	fcap := float64(g.FleetStats(scout).FuelCap)
 	scout.Fuel = 0
 	g.refuel()
@@ -741,7 +741,7 @@ func TestUnloadIntoPlainStation(t *testing.T) {
 	st.Stock = Minerals{}
 	surface := rock.Surface
 	hauler := g.newFleet(p.ID, "Hauler", rock.X, rock.Y)
-	hauler.Stacks = []Stack{{DesignID: p.designByName("Freighter").ID, Count: 1}}
+	hauler.Stacks = []Stack{{DesignID: p.roleDesign("Freighter").ID, Count: 1}}
 	hauler.Cargo.Minerals = Minerals{40, 30, 20}
 	hauler.Waypoints = []Waypoint{{X: rock.X, Y: rock.Y, PlanetID: rock.ID, Warp: 5, Task: TaskUnload}}
 	g.arrivalTasks()

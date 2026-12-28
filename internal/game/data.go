@@ -469,6 +469,10 @@ type Archetype struct {
 	SigName  string   `json:"sigName"`
 	SigHull  string   `json:"sigHull"`
 	SigSlots []string `json:"sigSlots"`
+	// Replaces names the standard starting design the signature design
+	// supersedes; the race starts without it (and with the signature ship
+	// in its starting fleet where that design is part of it).
+	Replaces string `json:"replaces,omitempty"`
 }
 
 var Archetypes = []Archetype{
@@ -479,11 +483,11 @@ var Archetypes = []Archetype{
 	{ID: "thalassi", Name: "Thalassi", Trait: "Adaptive",
 		Description: "Amphibious traders who can live almost anywhere, but breed slowly.",
 		Ideal:       [NumEnv]int{40, 60, 30}, Tolerances: [NumEnv]int{35, 32, 35}, Growth: 0.065, ResourceMult: 1, MiningMult: 1, ResearchMult: 1,
-		UniqueTech: "tidecaller", SigName: "Tide Freighter", SigHull: "hauler", SigSlots: []string{"ion", "tidecaller", "fueltank"}},
+		UniqueTech: "tidecaller", SigName: "Tide Freighter", SigHull: "hauler", SigSlots: []string{"ion", "tidecaller", "fueltank"}, Replaces: "Freighter"},
 	{ID: "ossuan", Name: "Ossuan Brood", Trait: "Prolific",
 		Description: "A radiation-loving hive that multiplies explosively on a narrow band of worlds.",
-		Ideal:       [NumEnv]int{60, 45, 78}, Tolerances: [NumEnv]int{21, 21, 19}, Growth: 0.085, ResourceMult: 1, MiningMult: 1, ResearchMult: 1,
-		UniqueTech: "brood", SigName: "Brood Ship", SigHull: "settler", SigSlots: []string{"ion", "brood"}},
+		Ideal:       [NumEnv]int{60, 45, 78}, Tolerances: [NumEnv]int{21, 21, 19}, Growth: 0.08, ResourceMult: 1, MiningMult: 1, ResearchMult: 1,
+		UniqueTech: "brood", SigName: "Brood Ship", SigHull: "settler", SigSlots: []string{"ion", "brood"}, Replaces: "Colony Ship"},
 	{ID: "vhorr", Name: "Vhorr", Trait: "Industrious (+25% resources)",
 		Description: "Heavy-boned smiths from a hot, high-gravity forge world.",
 		Ideal:       [NumEnv]int{78, 82, 40}, Tolerances: [NumEnv]int{20, 16, 24}, Growth: 0.065, ResourceMult: 1.25, MiningMult: 1, ResearchMult: 1,
@@ -491,7 +495,7 @@ var Archetypes = []Archetype{
 	{ID: "lyrran", Name: "Lyrran", Trait: "Scholarly (+60% research)",
 		Description: "Delicate, long-lived thinkers from a cold, low-gravity moon.",
 		Ideal:       [NumEnv]int{18, 25, 58}, Tolerances: [NumEnv]int{22, 22, 22}, Growth: 0.07, ResourceMult: 1, MiningMult: 1, ResearchMult: 1.6,
-		UniqueTech: "lattice", SigName: "Watcher", SigHull: "skiff", SigSlots: []string{"ion", "lattice"}},
+		UniqueTech: "lattice", SigName: "Watcher", SigHull: "skiff", SigSlots: []string{"ion", "lattice"}, Replaces: "Scout"},
 	{ID: "durmak", Name: "Durmak", Trait: "Excavators (+40% mining, deposits last twice as long)",
 		Description: "Burrowing lithovores who strip-mine worlds with unnerving efficiency.",
 		Ideal:       [NumEnv]int{65, 72, 68}, Tolerances: [NumEnv]int{22, 20, 24}, Growth: 0.07, ResourceMult: 1, MiningMult: 1.4, ResearchMult: 1, DepleteMult: 2,
@@ -499,7 +503,7 @@ var Archetypes = []Archetype{
 	{ID: "nykesh", Name: "Ny'kesh", Trait: "Nomads (fast early engines)",
 		Description: "Void-born wanderers whose ancestral drives outpace anything their rivals can build.",
 		Ideal:       [NumEnv]int{30, 38, 72}, Tolerances: [NumEnv]int{26, 24, 22}, Growth: 0.07, ResourceMult: 1, MiningMult: 1, ResearchMult: 1,
-		UniqueTech: "skimmer", SigName: "Skimmer Scout", SigHull: "skiff", SigSlots: []string{"skimmer", "optic"}},
+		UniqueTech: "skimmer", SigName: "Skimmer Scout", SigHull: "skiff", SigSlots: []string{"skimmer", "optic"}, Replaces: "Scout"},
 	{ID: "umbrani", Name: "Umbrani", Trait: "Shrouded (+20% stealth on every ship, +20% research)",
 		Description: "Shadow-dwellers from a dim, temperate world, who learned long ago that the unseen survive. Their hulls drink light, and their scholars study what others cannot see.",
 		Ideal:       [NumEnv]int{40, 48, 45}, Tolerances: [NumEnv]int{28, 27, 27}, Growth: 0.07, ResourceMult: 1, MiningMult: 1, ResearchMult: 1.2, Stealth: 20,

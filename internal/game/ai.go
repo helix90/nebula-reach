@@ -254,8 +254,18 @@ func (g *Game) aiDesigns(p *Player) {
 	}); scoop != "" && ComponentByID(scoop).Ramscoop {
 		scoutEngine = scoop
 	}
-	if sc := p.designByName("Scout"); sc != nil && (sc.Slots[0] != scoutEngine || sc.Slots[1] != scan) && !g.designInUse(p, sc.ID) {
-		sc.Slots = []string{scoutEngine, scan}
+	// Only swap in a part that beats the current one: a race's signature
+	// scout may already carry something better than the common parts.
+	if sc := p.roleDesign("Scout"); sc != nil && len(sc.Slots) == 2 && !g.designInUse(p, sc.ID) {
+		eng, scn := sc.Slots[0], sc.Slots[1]
+		if cur, nw := ComponentByID(eng), ComponentByID(scoutEngine); nw != nil && (cur == nil ||
+			nw.Ramscoop && !cur.Ramscoop || nw.Ramscoop == cur.Ramscoop && nw.IdealWarp > cur.IdealWarp) {
+			eng = scoutEngine
+		}
+		if cur, nw := ComponentByID(scn), ComponentByID(scan); nw != nil && (cur == nil || nw.Scan > cur.Scan) {
+			scn = scan
+		}
+		sc.Slots = []string{eng, scn}
 	}
 }
 
@@ -387,7 +397,7 @@ func (g *Game) aiProduction(p *Player) {
 	targets := len(g.aiColonyTargets(p))
 	warship := p.designByName("AI Warship")
 	colonizer := p.designByName("AI Colonizer")
-	scout := p.designByName("Scout")
+	scout := p.roleDesign("Scout")
 	for _, pl := range g.Planets {
 		if pl.Owner != p.ID {
 			continue

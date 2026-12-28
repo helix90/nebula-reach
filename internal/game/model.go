@@ -591,6 +591,18 @@ func (g *Game) Migrate() bool {
 	if g.Version < 7 {
 		g.migrateRaceBalance()
 	}
+	if g.Version < 8 {
+		// The Ossuan Brood now start with a Brood Ship; their growth came
+		// down from 8.5% to 8% to pay for it. Only stock values move.
+		for _, p := range g.Players {
+			if CanonicalRaceID(p.Race.Archetype) == "ossuan" && math.Abs(p.Race.Growth-0.085) < 1e-9 {
+				p.Race.Growth = 0.08
+				if g.Status == StatusActive && !p.Eliminated {
+					p.Message("Balance change: the Ossuan Brood's population growth is now 8% (was 8.5%).")
+				}
+			}
+		}
+	}
 	if g.convertStations() {
 		changed = true
 	}
@@ -958,7 +970,7 @@ func (g *Game) MiningYield(f *Fleet, pl *Planet) Minerals {
 }
 
 // CurrentVersion is the save format written by this build.
-const CurrentVersion = 7
+const CurrentVersion = 8
 
 // HomeworldMinConc is the floor under a homeworld's mineral concentrations:
 // its core deposits never run dry, however hard it is mined.

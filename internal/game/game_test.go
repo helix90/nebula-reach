@@ -612,7 +612,7 @@ func TestMiningShips(t *testing.T) {
 
 	// Colony ships can't settle asteroids.
 	col := g.newFleet(p.ID, "Col", rock.X, rock.Y)
-	col.Stacks = []Stack{{DesignID: p.designByName("Colony Ship").ID, Count: 1}}
+	col.Stacks = []Stack{{DesignID: p.roleDesign("Colony Ship").ID, Count: 1}}
 	col.Cargo.Colonists = 10
 	g.colonize(col, rock)
 	if rock.Owner >= 0 {
@@ -789,7 +789,7 @@ func TestMiningStations(t *testing.T) {
 	if rs.Stock.Total() > rs.Cap || rs.Stock.Total() < rs.Cap-3 {
 		t.Errorf("station stock %v, cap %d", rs.Stock, rs.Cap)
 	}
-	freighter := p.designByName("Freighter")
+	freighter := p.roleDesign("Freighter")
 	c := g.newFleet(p.ID, "Collector", rock.X, rock.Y)
 	c.Stacks = []Stack{{DesignID: freighter.ID, Count: 1}}
 	c.Waypoints = []Waypoint{{X: rock.X, Y: rock.Y, PlanetID: rock.ID, Warp: 5, Task: TaskMine}}
@@ -986,7 +986,7 @@ func TestLoadTasks(t *testing.T) {
 	home.Surface = Minerals{5000, 5000, 5000}
 
 	// A repeating supply run carrying only Silicor from home to the colony.
-	freighter := p.designByName("Freighter")
+	freighter := p.roleDesign("Freighter")
 	f := g.newFleet(p.ID, "Supply", home.X, home.Y)
 	f.Stacks = []Stack{{DesignID: freighter.ID, Count: 1}}
 	f.Fuel = float64(freighter.Stats().Fuel)
@@ -1151,16 +1151,17 @@ func TestAIPersonasPlayDifferently(t *testing.T) {
 	for i := 0; i < 40; i++ {
 		g.GenerateTurn()
 	}
+	// Count warships before dropping the fleets below.
+	war := func(p *Player) int { return g.aiCountShips(p, func(s DesignStats) bool { return s.Damage > 0 }) }
+	if war(swarm) <= war(tech) {
+		t.Fatalf("Swarm should have more warships by turn 40: %d vs %d", war(swarm), war(tech))
+	}
 	// Compare peacetime research: drop the fleets so neither feels threatened.
 	g.Fleets = nil
 	g.aiResearch(swarm)
 	g.aiResearch(tech)
 	if swarm.ResearchPct >= tech.ResearchPct {
 		t.Fatalf("Technocrat should research harder: %d%% vs %d%%", tech.ResearchPct, swarm.ResearchPct)
-	}
-	war := func(p *Player) int { return g.aiCountShips(p, func(s DesignStats) bool { return s.Damage > 0 }) }
-	if war(swarm) <= war(tech) {
-		t.Fatalf("Swarm should have more warships by turn 40: %d vs %d", war(swarm), war(tech))
 	}
 	// Light-hull personas build one size down once bigger hulls are known.
 	for _, p := range g.Players {
@@ -1629,7 +1630,7 @@ func TestOrbitalDocks(t *testing.T) {
 		t.Fatalf("second station at %s: %+v", rock2.Name, s2)
 	}
 	// It refuels our fleets.
-	scout := p.designByName("Scout")
+	scout := p.roleDesign("Scout")
 	f := g.newFleet(p.ID, "Visitor", rock.X, rock.Y)
 	f.Stacks = []Stack{{DesignID: scout.ID, Count: 1}}
 	g.refuel()
@@ -1638,7 +1639,7 @@ func TestOrbitalDocks(t *testing.T) {
 	}
 	// Minerals unloaded there go into its storage.
 	hauler := g.newFleet(p.ID, "Hauler", rock.X, rock.Y)
-	hauler.Stacks = []Stack{{DesignID: p.designByName("Freighter").ID, Count: 1}}
+	hauler.Stacks = []Stack{{DesignID: p.roleDesign("Freighter").ID, Count: 1}}
 	hauler.Cargo.Minerals = Minerals{40, 40, 40}
 	hauler.Waypoints = []Waypoint{{X: rock.X, Y: rock.Y, PlanetID: rock.ID, Warp: 5, Task: TaskUnload}}
 	g.arrivalTasks()
@@ -1773,18 +1774,18 @@ func TestFleetHeadingVisible(t *testing.T) {
 	g := newTestGame(t, 2, 0, "small")
 	a, b := g.Players[0], g.Players[1]
 	f := g.newFleet(b.ID, "Mover", 100, 100)
-	f.Stacks = []Stack{{DesignID: b.designByName("Scout").ID, Count: 1}}
+	f.Stacks = []Stack{{DesignID: b.roleDesign("Scout").ID, Count: 1}}
 	f.Fuel = 1000
 	f.Waypoints = []Waypoint{{X: 200, Y: 100, PlanetID: -1, Warp: 5}}
 	idle := g.newFleet(b.ID, "Idle", 110, 110)
-	idle.Stacks = []Stack{{DesignID: b.designByName("Scout").ID, Count: 1}}
+	idle.Stacks = []Stack{{DesignID: b.roleDesign("Scout").ID, Count: 1}}
 	g.moveFleets()
 	if f.Move[0] != 25 || f.Move[1] != 0 || idle.Move != ([2]float64{}) {
 		t.Fatalf("moves %v / %v", f.Move, idle.Move)
 	}
 	// The other empire sees the movement (heading and speed), never the orders.
 	scout := g.newFleet(a.ID, "Watcher", f.X, f.Y)
-	scout.Stacks = []Stack{{DesignID: a.designByName("Scout").ID, Count: 1}}
+	scout.Stacks = []Stack{{DesignID: a.roleDesign("Scout").ID, Count: 1}}
 	for _, fv := range g.ViewFor(a).Fleets {
 		if fv.ID == f.ID && (fv.Move == nil || fv.Move[0] != 25 || len(fv.Waypoints) != 0) {
 			t.Fatalf("enemy fleet view %+v", fv)
@@ -2063,7 +2064,7 @@ func TestBlockadeStopsColonizing(t *testing.T) {
 		}
 	}
 	colony := g.newFleet(a.ID, "Settlers", target.X, target.Y)
-	colony.Stacks = []Stack{{DesignID: a.designByName("Colony Ship").ID, Count: 3}}
+	colony.Stacks = []Stack{{DesignID: a.roleDesign("Colony Ship").ID, Count: 3}}
 	colony.Cargo.Colonists = 25
 	colony.Fuel = 500
 	colony.Waypoints = []Waypoint{{X: target.X, Y: target.Y, PlanetID: target.ID, Warp: 5, Task: TaskColonize}}
@@ -2096,7 +2097,7 @@ func TestBlockadeStopsColonizing(t *testing.T) {
 	// An AI drops a blockaded colonize order rather than waiting forever.
 	b.IsAI = true
 	f := g.newFleet(b.ID, "AI settlers", target.X, target.Y)
-	f.Stacks = []Stack{{DesignID: b.designByName("Colony Ship").ID, Count: 1}}
+	f.Stacks = []Stack{{DesignID: b.roleDesign("Colony Ship").ID, Count: 1}}
 	f.Waypoints = []Waypoint{{X: target.X, Y: target.Y, PlanetID: -1, Task: TaskStation}}
 	guard := g.newFleet(a.ID, "Guard", target.X, target.Y)
 	guard.Stacks = []Stack{{DesignID: a.designByName("Picket").ID, Count: 1}}
@@ -2439,7 +2440,7 @@ func TestTrackedContactsRememberTheirShips(t *testing.T) {
 	// Our only scanner is a scout parked in deep space well away from home.
 	sx, sy := home.X, home.Y+200
 	scout := g.newFleet(me.ID, "Eye", sx, sy)
-	scout.Stacks = []Stack{{DesignID: me.designByName("Scout").ID, Count: 1}}
+	scout.Stacks = []Stack{{DesignID: me.roleDesign("Scout").ID, Count: 1}}
 	r := float64(g.FleetStats(scout).Scan)
 	foeFleet := g.newFleet(foe.ID, "Raiders", sx+r/2, sy)
 	foeFleet.Stacks = []Stack{{DesignID: foe.designByName("Picket").ID, Count: 3}}
@@ -2554,5 +2555,67 @@ func TestDefendersHoldUnderTheirGuns(t *testing.T) {
 	units = []*combatant{g0, free, ship(0, 6, 3, 2)}
 	if x, _, _ := free.tactic(units); x < 2-1e-9 {
 		t.Errorf("with the batteries destroyed the defender should advance, moved to %.2f", x)
+	}
+}
+
+func TestSignatureDesignsReplaceStandardOnes(t *testing.T) {
+	g := NewGame("t", "S", Settings{Size: "small", MaxPlayers: 8, Seed: 5})
+	for _, a := range Archetypes {
+		g.AddPlayer(a.ID, a.ID, "tok"+a.ID, a.ID != "nykesh")
+	}
+	g.Start()
+	for _, p := range g.Players {
+		a := ArchetypeByID(p.Race.Archetype)
+		if a.Replaces == "" {
+			if p.designByName("Scout") == nil || p.designByName("Colony Ship") == nil || p.designByName("Freighter") == nil {
+				t.Errorf("%s lost a standard design", a.ID)
+			}
+			continue
+		}
+		if p.designByName(a.Replaces) != nil {
+			t.Errorf("%s still has the %s its %s replaces", a.ID, a.Replaces, a.SigName)
+		}
+		if d := p.roleDesign(a.Replaces); d == nil || d.Name != a.SigName {
+			t.Errorf("%s: role %s should be filled by %s, got %v", a.ID, a.Replaces, a.SigName, d)
+		}
+	}
+	// Starting fleets use the signature ships.
+	for _, f := range g.Fleets {
+		p := g.Players[f.Owner]
+		d := p.Design(f.Stacks[0].DesignID)
+		switch p.Race.Archetype {
+		case "ossuan":
+			if d.Stats().CanColonize && (d.Name != "Brood Ship" || f.Cargo.Colonists != 50) {
+				t.Errorf("Ossuan colony ship: %s with %d kT", d.Name, f.Cargo.Colonists)
+			}
+		case "nykesh", "lyrran":
+			if d.Hull == "skiff" && d.Name != ArchetypeByID(p.Race.Archetype).SigName {
+				t.Errorf("%s scout: %s", p.Race.Archetype, d.Name)
+			}
+		}
+	}
+	// The AI's scout refit keeps a signature part better than the common one.
+	var ny *Player
+	for _, p := range g.Players {
+		if p.Race.Archetype == "nykesh" {
+			ny = p
+		}
+	}
+	g.Fleets = nil // design not in use, so the AI may refit it
+	g.aiDesigns(ny)
+	if sc := ny.roleDesign("Scout"); sc.Slots[0] != "skimmer" {
+		t.Errorf("AI refit swapped the Void Skimmer for %s", sc.Slots[0])
+	}
+}
+
+func TestOssuanGrowthMigrates(t *testing.T) {
+	g := aiDuel(t, "ossuan", "ossuan")
+	a, b := g.Players[0], g.Players[1]
+	a.Race.Growth = 0.085
+	b.Race.Growth = 0.05 // not a stock value: left alone
+	g.Version = 7
+	g.Migrate()
+	if a.Race.Growth != 0.08 || b.Race.Growth != 0.05 {
+		t.Fatalf("Ossuan growth after migration: %v, custom %v", a.Race.Growth, b.Race.Growth)
 	}
 }

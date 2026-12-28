@@ -211,8 +211,8 @@ func (g *Game) Start() error {
 		hw.Queue = []QueueItem{{Kind: ItemAutoFactory, Count: 5}, {Kind: ItemAutoMines, Count: 5}}
 		g.seedDesigns(pl)
 		// Starting fleets.
-		scout := pl.designByName("Scout")
-		colony := pl.designByName("Colony Ship")
+		scout := pl.roleDesign("Scout")
+		colony := pl.roleDesign("Colony Ship")
 		for k := 0; k < 2; k++ {
 			f := g.newFleet(pl.ID, fmt.Sprintf("Scout #%d", k+1), hw.X, hw.Y)
 			f.Stacks = []Stack{{DesignID: scout.ID, Count: 1}}
@@ -252,16 +252,36 @@ func (p *Player) addDesign(name, hull string, slots ...string) *Design {
 }
 
 func (g *Game) seedDesigns(p *Player) {
-	p.addDesign("Scout", "skiff", "ion", "optic")
-	p.addDesign("Colony Ship", "settler", "ion", "colony")
-	p.addDesign("Freighter", "hauler", "ion", "cargopod", "fueltank")
-	p.addDesign("Tanker", "tanker", "ion", "fueltank", "fueltank")
-	p.addDesign("Miner", "miningbarge", "ion", "mininglaser", "mininglaser", "cargopod")
-	p.addDesign("Mining Outpost", "outpost", "", "drillrig", "mininglaser")
-	p.addDesign("Picket", "corvette", "ion", "pulse", "pulse", "steel")
-	if a := ArchetypeByID(p.Race.Archetype); a != nil && a.SigName != "" {
+	a := ArchetypeByID(p.Race.Archetype)
+	std := func(name, hull string, slots ...string) {
+		if a != nil && a.Replaces == name {
+			return // the race's signature design does this job better
+		}
+		p.addDesign(name, hull, slots...)
+	}
+	std("Scout", "skiff", "ion", "optic")
+	std("Colony Ship", "settler", "ion", "colony")
+	std("Freighter", "hauler", "ion", "cargopod", "fueltank")
+	std("Tanker", "tanker", "ion", "fueltank", "fueltank")
+	std("Miner", "miningbarge", "ion", "mininglaser", "mininglaser", "cargopod")
+	std("Mining Outpost", "outpost", "", "drillrig", "mininglaser")
+	std("Picket", "corvette", "ion", "pulse", "pulse", "steel")
+	if a != nil && a.SigName != "" {
 		p.addDesign(a.SigName, a.SigHull, a.SigSlots...)
 	}
+}
+
+// roleDesign finds the design filling a standard role ("Scout", "Colony
+// Ship", ...): the standard design, or the race's signature design where it
+// replaces it.
+func (p *Player) roleDesign(name string) *Design {
+	if d := p.designByName(name); d != nil {
+		return d
+	}
+	if a := ArchetypeByID(p.Race.Archetype); a != nil && a.Replaces == name {
+		return p.designByName(a.SigName)
+	}
+	return nil
 }
 
 func (g *Game) resetDeadline() {
