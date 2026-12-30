@@ -2585,8 +2585,8 @@ func TestSignatureDesignsReplaceStandardOnes(t *testing.T) {
 		d := p.Design(f.Stacks[0].DesignID)
 		switch p.Race.Archetype {
 		case "ossuan":
-			if d.Stats().CanColonize && (d.Name != "Brood Ship" || f.Cargo.Colonists != 50) {
-				t.Errorf("Ossuan colony ship: %s with %d kT", d.Name, f.Cargo.Colonists)
+			if d.Stats().CanColonize && (d.Name != "Brood Ship" || f.Cargo.Colonists != 50 || f.Name != "Brood Ship #1") {
+				t.Errorf("Ossuan colony fleet %q: %s with %d kT", f.Name, d.Name, f.Cargo.Colonists)
 			}
 		case "nykesh", "lyrran":
 			if d.Hull == "skiff" && d.Name != ArchetypeByID(p.Race.Archetype).SigName {

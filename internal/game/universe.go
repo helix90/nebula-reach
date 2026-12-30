@@ -214,11 +214,11 @@ func (g *Game) Start() error {
 		scout := pl.roleDesign("Scout")
 		colony := pl.roleDesign("Colony Ship")
 		for k := 0; k < 2; k++ {
-			f := g.newFleet(pl.ID, fmt.Sprintf("Scout #%d", k+1), hw.X, hw.Y)
+			f := g.newFleet(pl.ID, fmt.Sprintf("%s #%d", scout.Name, k+1), hw.X, hw.Y)
 			f.Stacks = []Stack{{DesignID: scout.ID, Count: 1}}
 			f.Fuel = float64(g.FleetStats(f).FuelCap)
 		}
-		f := g.newFleet(pl.ID, "Colony Ship #1", hw.X, hw.Y)
+		f := g.newFleet(pl.ID, colony.Name+" #1", hw.X, hw.Y)
 		f.Stacks = []Stack{{DesignID: colony.ID, Count: 1}}
 		f.Cargo.Colonists = colony.Stats().Cargo
 		f.Fuel = float64(g.FleetStats(f).FuelCap)
